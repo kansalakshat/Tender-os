@@ -19,6 +19,24 @@
 {% block htmlattrs %} class=lphome{% endblock %}
 {% block nav %}<nav aria-label="Main"><a href="#what">What we do</a><a href="#how">How it works</a></nav>{% endblock %}
 
+{% block footer %}<footer class="foot lpfooter">
+<div class=wrap>
+ <div><p class=lpfbrand>Tender<span>leo</span></p>
+ <p>Complete tender solutions, from search to submission.</p>
+ <p><a href="https://www.instagram.com/tender_leo/" target=_blank rel="noopener noreferrer">Instagram @tender_leo</a></p></div>
+ <div><h2>Find tenders</h2><ul>
+  <li><a data-gate href="/browse">Browse all</a></li><li><a href="#states">By state</a></li>
+  <li><a data-gate href="/browse">By portal</a></li><li><a data-gate href="/buyers">By buyer</a></li></ul></div>
+ <div><h2>Product</h2><ul>
+  <li><a href="/matches">Matches</a></li><li><a href="/dashboard">Dashboard</a></li>
+  <li><a data-gate href="/browse">AI tender analysis</a></li><li><a href="{{ demo }}" target=_blank rel="noopener noreferrer">Book a demo</a></li></ul></div>
+ <div><h2>Company</h2><ul>
+  <li><a href="/about">About us</a></li><li><a href="tel:+918964909090">+91 89649 09090</a></li>
+  <li><a href="mailto:contact@tenderleo.com">contact@tenderleo.com</a></li></ul></div>
+</div>
+<div class="wrap lpfnote"><p>&copy; {{ today.year }} Tenderleo &middot; <a href="/about">About</a> &middot; <a href="/sources">Sources and licences</a></p></div>
+</footer>{% endblock %}
+
 {% block body %}
 <div class=lp>
 
@@ -144,7 +162,7 @@
  <div class=lpwhathead><h2>We do the reading. <span>You decide where to bid.</span></h2>
  <p>A portal gives you a title and a pile of PDFs. Tenderleo turns them into the few facts that decide a bid.</p></div>
  <div class=lpfeat>
-  <nav class=lpfeatnav aria-label="Features">{% for f in features %}<a class=f{{ loop.index }} href="#feat{{ loop.index }}"><span>{{ ["I","II","III","IV","V"][loop.index0] }}</span>{{ f[0] }}</a>{% endfor %}</nav>
+  <nav class=lpfeatnav id=lpfeatnav aria-label="Features">{% for f in features %}<a class=f{{ loop.index }} href="#feat{{ loop.index }}"{% if loop.first %} aria-current=true{% endif %}><span>{{ ["I","II","III","IV","V"][loop.index0] }}</span>{{ f[0] }}</a>{% endfor %}</nav>
   <div class=lpfeatlist>{% for f in features %}
    <article class="lpfcard f{{ loop.index }}" id=feat{{ loop.index }}>
     <div><p class=lpftag>{{ ["I","II","III","IV","V"][loop.index0] }} &middot; {{ f[0] }}</p>

@@ -42,6 +42,27 @@
   });
   if (pop) pop.addEventListener('click', (e) => { if (e.target === pop) pop.close('close'); });
 
+  // The feature list beside the cards marks the card in view.
+  const fnav = document.getElementById('lpfeatnav');
+  if (fnav && typeof IntersectionObserver !== 'undefined') {
+    const tabs = Array.from(fnav.querySelectorAll('a'));
+    const seen = new Map();
+    const fo = new IntersectionObserver((entries) => {
+      for (const en of entries) seen.set(en.target.id, en.isIntersecting ? en.intersectionRatio : 0);
+      let best = '', most = 0;
+      for (const [id, r] of seen) if (r > most) { most = r; best = id; }
+      if (!best) return;
+      for (const a of tabs) {
+        if (a.getAttribute('href') === '#' + best) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      }
+    }, { threshold: [0, 0.25, 0.5, 0.75, 1], rootMargin: '-20% 0px -40% 0px' });
+    for (const a of tabs) {
+      const card = document.getElementById(a.getAttribute('href').slice(1));
+      if (card) fo.observe(card);
+    }
+  }
+
   // The logo animation.
   const mark = document.getElementById('lpmark');
   if (!mark) return;

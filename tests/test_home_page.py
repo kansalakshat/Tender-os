@@ -201,3 +201,31 @@ def test_landing_header_is_short_and_the_footer_follows_without_a_gap(db_with_bu
     finally:
         app.dependency_overrides.clear()
     assert "class=lphome" not in about and '<a href="/browse">Browse</a>' in about
+
+
+def test_landing_footer_feature_list_stamps_and_map(db_with_buyers, monkeypatch):
+    """The landing has its own footer (product links gated like the rest), the
+    feature list follows the cards and marks the one in view, stamp text stays
+    white on hover, and the map's outline glows."""
+    html = _home(db_with_buyers, monkeypatch)
+    foot = html[html.index('<footer class="foot lpfooter">'):html.index("</footer>")]
+    for text in ("Find tenders", "Product", "Company", "Instagram @tender_leo",
+                 "+91 89649 09090", "contact@tenderleo.com", "AI tender analysis"):
+        assert text in foot, text
+    gated = [a for a in re.findall(r"<a\b[^>]*>", foot) if re.search(r'href="/(browse|buyers)', a)]
+    assert gated and all("data-gate" in a for a in gated)
+    assert "<footer class=foot>" not in html          # the site footer is replaced, not doubled
+    # the site footer is still there on other pages
+    app.dependency_overrides[get_db] = lambda: db_with_buyers()
+    try:
+        assert "<footer class=foot>" in TestClient(app).get("/about").text
+    finally:
+        app.dependency_overrides.clear()
+    # the feature list: one marked to start, the script moves the mark
+    assert html.count('aria-current=true') == 1 and "id=lpfeatnav" in html
+    js = (STATIC / "js" / "landing.js").read_text(encoding="utf-8")
+    assert "getElementById('lpfeatnav')" in js and "setAttribute('aria-current', 'true')" in js
+    css = (STATIC / "css" / "site.css").read_text(encoding="utf-8")
+    assert "@media (min-width:56rem){.lpfeatnav{position:sticky;top:6rem}}" in css
+    assert ".stamp,.stamp:hover,.stamp:focus-visible{color:#fff}" in css
+    assert ".lp .sxmap .indiamap{filter:drop-shadow(" in css

@@ -1703,3 +1703,21 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
   .lpseal{width:78px;height:78px;right:1rem;bottom:1rem}
   .lpportal>p{padding-right:6rem}
 }
+
+/* landing, second pass: the feature list follows the cards, stamps keep white
+   text on hover, the map glows, and the landing's own footer */
+.stamp,.stamp:hover,.stamp:focus-visible{color:#fff}
+.lpfeatnav a{transition:transform .2s ease,box-shadow .2s ease}
+.lpfeatnav a[aria-current=true]{transform:translateX(.75rem);box-shadow:0 10px 22px rgba(22,32,51,.22)}
+@media (min-width:56rem){.lpfeatnav{position:sticky;top:6rem}}
+.lp .sxmap .indiamap{filter:drop-shadow(0 0 1.5px rgba(29,91,168,.85)) drop-shadow(0 0 10px rgba(59,130,246,.45))}
+:root[data-theme=dark] .lp .sxmap .indiamap{filter:drop-shadow(0 0 2px #60A5FA) drop-shadow(0 0 12px rgba(96,165,250,.6))}
+.lpfooter{background:var(--paper);border-top:1px solid var(--hair)}
+.lpfooter>.wrap:first-child{display:grid;gap:2rem;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));padding-block:3rem 2rem}
+.lpfooter p{margin:.6rem 0 0;color:var(--muted);line-height:1.6}
+.lpfooter .lpfbrand{margin:0;font-size:1.3rem;font-weight:800;color:var(--ink)}
+.lpfbrand span{color:var(--accent)}
+.lpfooter h2{display:block;margin:0 0 .6rem;font-size:1rem}
+.lpfooter ul{display:grid;gap:.45rem;margin:0;padding:0;list-style:none}
+.lpfnote{padding-bottom:2rem;font-size:.88rem}
+.lpfnote p{margin:0;color:var(--faint)}

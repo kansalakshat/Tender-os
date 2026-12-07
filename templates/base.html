@@ -54,7 +54,7 @@
     full-bleed and ruled; every other page is one plain column. #}
 {% block body %}<section class=sec><div class="wrap flow">{% block content %}{% endblock %}</div></section>{% endblock %}
 </main>
-<footer class=foot>
+{% block footer %}<footer class=foot>
 <div class=wrap>
  <div class=fbrand>
   <a class=brand href="/">
@@ -87,7 +87,7 @@
  and that portal's licence. GeM is deliberately absent: its robots.txt disallows
  automated access, so that data needs an agreement, not a scraper.</p>
 </div></div>
-</footer>
+</footer>{% endblock %}
 {#- Asks a signed-out visitor to sign in, once they have read a little.
     Opened (or not) by static/js/site.js once /me says nobody is signed in. #}
 <dialog class=signpop id=signpop aria-labelledby=signpopTitle>
