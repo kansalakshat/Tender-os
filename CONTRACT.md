@@ -7,7 +7,7 @@ The lead already committed on `main`: both tables in `app/models.py`, migrations
 `static/js/tender.js`, and the `tenders fetch-results` command in `app/cli.py`.
 
 Workers never edit `app/models.py` or `migrations/`. A needed column or index is
-a contract change request: the lead writes migration `0019+` (0018 is taken by the 2026-12-07 performance commit).
+a contract change request: the lead writes migration `0020+` (0018 is taken by the 2026-12-07 performance commit; 0019 is claimed by branch perf/remaining).
 
 ## Fixed decisions (from the owner, 2026-12-07)
 
