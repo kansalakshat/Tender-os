@@ -66,7 +66,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
 
 /* --- header ---------------------------------------------------------------- */
 .top{position:sticky;top:0;z-index:50;background:var(--panel);border-bottom:1px solid var(--stone)}
-.top > .wrap{max-width:88rem;display:flex;align-items:center;gap:.5rem .75rem;flex-wrap:wrap;min-height:4.25rem;padding-block:.5rem}
+.top > .wrap{max-width:94rem;display:flex;align-items:center;gap:.5rem .75rem;flex-wrap:wrap;min-height:4.25rem;padding-block:.5rem}
 .brand{display:inline-flex;align-items:center;gap:.6rem;color:var(--ink);text-decoration:none;
   font-size:1.35rem;font-weight:700;white-space:nowrap}
 .brand:hover{color:var(--ink)}
@@ -586,19 +586,19 @@ html[data-wide] main .wrap{max-width:100rem}
 /* --- theme switch ---------------------------------------------------------- */
 /* The theme switch: a pill with a glass knob. Light: knob left with a sun,
    "Light" beside it. Dark: knob right with a moon, "Dark" before it. */
-.tswitch{--tsw:6.6rem;--tsk:2.25rem;position:relative;flex:none;width:var(--tsw);height:2.75rem;min-height:2.75rem;padding:0;
-  overflow:hidden;border:1px solid #CBD5E1;border-radius:999px;color:#3F4A5C;font-size:.9rem;font-weight:600;
+.tswitch{--tsw:5.1rem;--tsk:1.7rem;--tsh:2.1rem;position:relative;flex:none;width:var(--tsw);height:var(--tsh);min-height:var(--tsh);padding:0;
+  overflow:hidden;border:1px solid #CBD5E1;border-radius:999px;color:#3F4A5C;font-size:.78rem;font-weight:600;
   background:linear-gradient(180deg,#F5F7FA,#E2E8F0);box-shadow:inset 0 1px 2px rgba(15,39,71,.10)}
 .tswitch:hover{border-color:#94A3B8;color:#162033;background:linear-gradient(180deg,#F5F7FA,#E2E8F0)}
 .tswitch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .tsword{position:absolute;top:0;bottom:0;display:flex;align-items:center}
-.tsdark{left:.85rem;opacity:0}
-.tslight{right:.8rem}
-.tsknob{position:absolute;top:calc((2.75rem - 2px - var(--tsk)) / 2);left:.2rem;display:grid;place-items:center;
+.tsdark{left:.6rem;opacity:0}
+.tslight{right:.55rem}
+.tsknob{position:absolute;top:calc((var(--tsh) - 2px - var(--tsk)) / 2);left:.2rem;display:grid;place-items:center;
   width:var(--tsk);height:var(--tsk);border-radius:50%;
   background:radial-gradient(circle at 35% 30%,#FFFFFF,#EEF2F7 70%);
   box-shadow:0 2px 6px rgba(15,39,71,.22),inset 0 0 0 1px rgba(255,255,255,.8)}
-.tsknob svg{grid-area:1/1;width:1.15rem;height:1.15rem;fill:none;stroke:#B45309;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tsknob svg{grid-area:1/1;width:.95rem;height:.95rem;fill:none;stroke:#B45309;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tsknob .tssun circle{fill:#F59E0B;stroke:#B45309}
 .tsknob .tsmoon{opacity:0;fill:#FFFFFF;stroke:none;transform:rotate(-60deg) scale(.6)}
 :root[data-theme=dark] .tswitch{border-color:#2F5F9E;color:#E9EDF2;
@@ -618,7 +618,7 @@ html[data-wide] main .wrap{max-width:100rem}
   .tswitch{transition:background .45s,border-color .45s,color .45s}
 }
 /* On a phone the words go: the knob alone says which theme is on. */
-@media (max-width:40rem){.tswitch{--tsw:4.4rem}.tsword{display:none}}
+@media (max-width:40rem){.tswitch{--tsw:3.6rem}.tsword{display:none}}
 
 /* --- states ---------------------------------------------------------------- */
 #flash:not(:empty){padding-top:1.25rem}
