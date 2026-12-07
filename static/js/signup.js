@@ -1,10 +1,16 @@
 // The "Create account" tab of templates/auth.html. Makes the account (email and
-// password), then opens /profile, where the questions about the company are
-// asked once. The session cookie is set by /auth/signup itself.
+// password) and opens it straight away: on to ?next= (a path on this site, so
+// never an open redirect) or the tenders. The company questions are on
+// /profile, to answer any time. The session cookie is set by /auth/signup.
 function message(detail) {
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail) && detail.length && detail[0].msg) return detail[0].msg;
   return 'Could not create the account. Please check the details and try again.';
+}
+
+function safeNext() {
+  const want = new URLSearchParams(location.search).get('next') || '';
+  return /^\/(?![\/\\])/.test(want) ? want : '';
 }
 
 function go(e) {
@@ -21,7 +27,7 @@ function go(e) {
     body: JSON.stringify({ email: f.email.value.trim(), password: f.password.value }),
   })
     .then((r) => r.json().then((d) => {
-      if (r.ok) return location.assign('/profile');
+      if (r.ok) return location.assign(safeNext() || '/browse');
       err.textContent = message(d.detail);
       btn.disabled = false;
       btn.textContent = 'Create free account';

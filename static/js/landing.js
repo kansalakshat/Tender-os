@@ -1,6 +1,6 @@
 // The signed-out landing page (templates/home.html).
-// 1. Every link or form marked data-gate asks for a free account first. The
-//    sign-in button carries ?next= so the visitor lands where they were going.
+// 1. Every link or form marked data-gate asks for a free account first. Both
+//    buttons carry ?next= so the visitor lands where they were going.
 //    Without JavaScript, or a browser without <dialog>, the links just work.
 // 2. The big logo at the bottom plays its animation each time it comes into
 //    view, and resets once it has left the screen.
@@ -26,7 +26,10 @@
   function gate(e, el) {
     if (!pop || typeof pop.showModal !== 'function' || !login) return; // let it go
     e.preventDefault();
-    login.href = '/login?next=' + encodeURIComponent(target(el));
+    const next = encodeURIComponent(target(el));
+    login.href = '/login?next=' + next;
+    const signup = document.getElementById('gateSignup');
+    if (signup) signup.href = '/signup?next=' + next;
     if (!pop.open) pop.showModal();
   }
 

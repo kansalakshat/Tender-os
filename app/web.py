@@ -337,16 +337,16 @@ def home(request: Request, db: Session = Depends(get_db),
     unreachable the moment you had an account. Matches now have their own
     address instead.
 
-    Signed in with no profile is the one case that cannot stay here: signing up
-    through Google, or a questionnaire that failed validation during signup,
-    both land on an account with nothing to score against, and this page would
-    have shown the signed-out landing to someone who is signed in. Ask the
-    questions instead -- /profile already knows to say "Finish your profile".
+    Signed in with no profile is the one case that cannot stay here: a new
+    account has nothing to score against, and this page would have shown the
+    signed-out landing to someone who is signed in. Send them to the tenders;
+    the company questions are on /profile, to answer whenever they like (the
+    header menu and the matches page both lead there).
     """
     profile = _profile_of(db, user)
     if user is not None and profile is None:
         # An operator has no company to profile; their home is the dashboard.
-        target = "/admin" if admin_data.is_admin(user) else "/profile"
+        target = "/admin" if admin_data.is_admin(user) else "/browse"
         return RedirectResponse(target, status_code=303)
     if profile is not None:
         return _welcome_signed_in(db, profile)
@@ -690,18 +690,29 @@ def _questionnaire(db: Session) -> dict:
     }
 
 
+def _signed_in_away(user: User | None, next_: str | None):
+    """Someone already signed in has no use for these two pages: send them on
+    (to ?next= when it is a path on this site, else to the tenders)."""
+    if user is None:
+        return None
+    safe = next_ if next_ and next_.startswith("/") and not next_.startswith(("//", "/\\")) else "/browse"
+    return RedirectResponse(safe, status_code=303)
+
+
 @router.get("/signup", response_class=HTMLResponse)
-def signup_page() -> str:
-    """The account only: email and password (or Google). The questions about the
-    company are asked once, straight after, on /profile ("Finish your profile")."""
-    return render("auth.html", title="Create account", mode="create",
-                  google_configured=oauth.configured())
+def signup_page(next: str | None = None, user: User | None = Depends(current_user)):
+    """The account only: email and password (or Google). It opens straight away;
+    the questions about the company are on /profile, to answer any time."""
+    return _signed_in_away(user, next) or render(
+        "auth.html", title="Create account", mode="create", google_configured=oauth.configured(),
+        next=next)
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_page() -> str:
-    return render("auth.html", title="Sign in", mode="signin",
-                  google_configured=oauth.configured())
+def login_page(next: str | None = None, user: User | None = Depends(current_user)):
+    return _signed_in_away(user, next) or render(
+        "auth.html", title="Sign in", mode="signin", google_configured=oauth.configured(),
+        next=next)
 
 
 @router.get("/profile", response_class=HTMLResponse)
