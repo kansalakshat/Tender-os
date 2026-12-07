@@ -28,10 +28,13 @@ from . import extract, r2, security
 from .auth import current_user
 from .db import get_db
 from .models import Company, CompanyDocument, User
-from .web import _profile_of, render
+from .web import _env, _profile_of, render
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+# Templates hide every link to this feature until storage is set up.
+_env.globals["docs_enabled"] = lambda: r2.configured()
 
 MAX_BYTES = 4_000_000          # Vercel rejects request bodies over 4.5 MB
 UPLOADS_PER_HOUR = 20
@@ -244,7 +247,9 @@ def documents_page(db: Session = Depends(get_db),
         select(CompanyDocument).where(CompanyDocument.company_id == company.id)
         .order_by(CompanyDocument.created_at.desc(), CompanyDocument.id.desc())
     ).scalars().all()
-    return render("documents.html", title="Your documents", docs=docs,
+    if not r2.configured():
+        return render("documents.html", title="Your documents", enabled=False)
+    return render("documents.html", title="Your documents", enabled=True, docs=docs,
                   doc_types=DOC_TYPES, specs=FIELD_SPECS,
                   checklist=_checklist(docs), max_mb=MAX_BYTES // 1_000_000)
 
@@ -289,6 +294,8 @@ def _store(db: Session, company: Company, doc_type: str, name: str,
 @router.post("/profile/documents", status_code=201)
 async def upload(request: Request, db: Session = Depends(get_db),
                  user: User | None = Depends(current_user)):
+    if not r2.configured():
+        raise HTTPException(503, "Document upload is coming soon.")
     company = await run_in_threadpool(_company, db, user)
     doc_type = request.headers.get("x-doc-type", "")
     if doc_type not in DOC_TYPES:

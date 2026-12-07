@@ -14,6 +14,7 @@ from tests.pdfmaker import make_pdf
 @pytest.fixture
 def env(session_factory, monkeypatch):
     store = {}
+    monkeypatch.setattr(r2, "configured", lambda: True)
     monkeypatch.setattr(r2, "put", lambda k, d, ct: store.__setitem__(k, d))
     monkeypatch.setattr(r2, "get", lambda k: store[k])
     monkeypatch.setattr(r2, "delete", lambda k: store.pop(k, None))
@@ -156,3 +157,27 @@ def test_confirm_with_malformed_json_gets_a_sentence(env):
     r = c.post(f"/profile/documents/{i}", content=b"not json",
                headers={"Content-Type": "application/json"})
     assert r.status_code == 422 and isinstance(r.json()["detail"], str)
+
+
+def test_unconfigured_hides_the_feature(env, monkeypatch):
+    c, u, *_ = env
+    monkeypatch.setattr(r2, "configured", lambda: False)
+    assert as_(c, None).get("/profile/documents", follow_redirects=False).status_code == 303
+    page = as_(c, u["a"]).get("/profile/documents")
+    assert page.status_code == 200 and "coming soon" in page.text
+    assert "docupload" not in page.text and "documents.js" not in page.text
+    r = up(c, GST)
+    assert r.status_code == 503 and r.json() == {"detail": "Document upload is coming soon."}
+    assert "/profile/documents" not in c.get("/profile").text
+    monkeypatch.setattr(r2, "configured", lambda: True)
+    assert "/profile/documents" in c.get("/profile").text
+    assert "docupload" in c.get("/profile/documents").text
+
+
+def test_configured_needs_all_four_vars(monkeypatch):
+    names = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+    for n in names:
+        monkeypatch.setenv(n, "x")
+    assert r2.configured()
+    monkeypatch.setenv("R2_BUCKET", " ")
+    assert not r2.configured()
