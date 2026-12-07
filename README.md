@@ -6,7 +6,7 @@ them as a website and a REST API: search and browse, a page per tender with the
 facts read out of its bid document, company-profile matching, a personal
 dashboard of tenders being tracked or bid on, and an operator dashboard.
 
-Live site: https://tender-0s.vercel.app
+Live site: [tender-0s.vercel.app](https://tender-0s.vercel.app)
 
 ---
 
