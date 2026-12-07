@@ -4,6 +4,9 @@
     Everything here is autoescaped Jinja; documents.js only posts the forms. -#}
 {% block content %}<section class="sec px2"><div class=wrap>
 <h1>Your documents</h1>
+{% if not enabled %}<p class=lede>Document upload is coming soon. For now, keep your figures up to date in your profile.</p>
+<p class=actions><a href="/profile">Back to your profile</a></p>
+{% else %}
 <p class=lede>Keep your registrations and certificates here. We read the key facts so you can check them, and use them to see which tenders you qualify for. Files are stored privately and only you can open them.</p>
 
 <h2>What we still need</h2>
@@ -43,6 +46,7 @@
  </li>{% endfor %}
 </ul>
 <p class=actions><a href="/profile">Back to your profile</a></p>
+{% endif %}
 </div></section>
-<script defer src="{{ asset('js/documents.js') }}"></script>
+{% if enabled %}<script defer src="{{ asset('js/documents.js') }}"></script>{% endif %}
 {% endblock %}

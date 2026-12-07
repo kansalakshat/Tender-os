@@ -156,7 +156,7 @@
 {%- elif not company_answered %}<a href="/profile">Answer the eligibility questions</a> to check these against your company.
 {%- else %}Checked against your answers.{% endif %}</p>
 <p class="vline {{ verdict }}"><strong>{{ verdict_label }}</strong> on what this tender prints. This never hides a tender: always confirm in the tender document.</p>
-{%- if missing_documents %}<p><strong>Documents to have ready:</strong> {{ missing_documents|join(', ') }}. {% if company is not none %}<a href="/profile/documents">Add your documents</a>{% else %}<a href="/signup">Create an account</a> to keep yours here{% endif %}.</p>{% endif %}<ul>
+{%- if missing_documents %}<p><strong>Documents to have ready:</strong> {{ missing_documents|join(', ') }}. {% if docs_enabled() %}{% if company is not none %}<a href="/profile/documents">Add your documents</a>{% else %}<a href="/signup">Create an account</a> to keep yours here{% endif %}.{% endif %}</p>{% endif %}<ul>
 {%- for i in checklist %}<li class={{ 'ok' if i.ok else 'check' }}><b>{{ 'ok' if i.ok else 'check' }}</b><div><strong>{{ i.label }}</strong><p>{{ i.detail }}</p></div></li>{% endfor -%}
 </ul></section>
 </div>

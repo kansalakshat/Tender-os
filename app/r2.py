@@ -29,6 +29,12 @@ class R2Error(Exception):
     """Storage failed. The message is generic and safe to show."""
 
 
+def configured() -> bool:
+    """True only when all four R2 settings are present and non-empty."""
+    return all(os.environ.get(k, "").strip() for k in (
+        "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"))
+
+
 def _sign(key: bytes, msg: str) -> bytes:
     return hmac.new(key, msg.encode(), hashlib.sha256).digest()
 
