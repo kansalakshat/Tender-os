@@ -66,7 +66,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
 
 /* --- header ---------------------------------------------------------------- */
 .top{position:sticky;top:0;z-index:50;background:var(--panel);border-bottom:1px solid var(--stone)}
-.top > .wrap{display:flex;align-items:center;gap:.5rem 1rem;flex-wrap:wrap;min-height:4.25rem;padding-block:.5rem}
+.top > .wrap{display:flex;align-items:center;gap:.5rem .75rem;flex-wrap:wrap;min-height:4.25rem;padding-block:.5rem}
 .brand{display:inline-flex;align-items:center;gap:.6rem;color:var(--ink);text-decoration:none;
   font-size:1.35rem;font-weight:700;white-space:nowrap}
 .brand:hover{color:var(--ink)}
@@ -74,10 +74,37 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
 .mark{flex:none;width:2rem;height:2rem;display:block;border-radius:var(--r-sm);overflow:hidden}
 .mark .bg{fill:var(--accent)} .mark .fg{fill:var(--on-accent)} .mark .fg2{fill:var(--on-accent);fill-opacity:.6}
 .top nav{display:flex;align-items:center;gap:.25rem;margin-left:auto}
-.top nav a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 .9rem;border-radius:var(--r);
+.top nav a{display:inline-flex;align-items:center;min-height:2.75rem;padding:0 .8rem;border-radius:var(--r);
   color:var(--ink);text-decoration:none;font-size:1rem;font-weight:500}
 .top nav a:hover{background:var(--bone)}
 .top nav a[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.top nav .livedot{flex:none;width:.5rem;height:.5rem;margin-right:.5rem;border-radius:50%;
+  background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+/* The More menu: a <details>, so it opens with no script; site.js closes it on
+   an outside click or Escape. */
+.more{position:relative}
+.more>summary{display:inline-flex;align-items:center;gap:.35rem;min-height:2.75rem;padding:0 .8rem;
+  border-radius:var(--r);list-style:none;cursor:pointer;color:var(--ink);font-size:1rem;font-weight:500;user-select:none}
+.more>summary::-webkit-details-marker{display:none}
+.more>summary:hover,.more[open]>summary{background:var(--accent-soft);color:var(--accent)}
+.more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.more>summary .i{width:.9rem;height:.9rem;transition:transform .15s}
+.more[open]>summary .i{transform:rotate(180deg)}
+.moremenu{position:absolute;top:calc(100% + .6rem);right:0;z-index:60;width:min(22.5rem,calc(100vw - 2rem));
+  display:grid;gap:.1rem;padding:.5rem;border:1px solid var(--stone);border-radius:18px;background:var(--panel);
+  box-shadow:0 18px 40px rgba(15,39,71,.16)}
+:root[data-theme=dark] .moremenu{box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.moreitem{display:flex;gap:.85rem;align-items:center;margin:0;padding:.6rem .7rem;border-radius:12px;color:var(--ink);line-height:1.35}
+.moreic{flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border:1px solid var(--stone);border-radius:10px;background:var(--paper)}
+.moreic svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.moreitem>span:nth-child(2){display:grid;flex:1;min-width:0}
+.moreitem b{font-size:.95rem}
+.moreitem>span>span{font-size:.82rem;color:var(--muted)}
+.moreitem em{flex:none;padding:.1rem .5rem;border-radius:999px;background:var(--warn-soft);color:#92400E;font-style:normal;font-size:.72rem;font-weight:700}
+:root[data-theme=dark] .moreitem em{color:#FCD34D}
+/* On a narrow screen the More button sits near the left edge: open the menu
+   across the screen under the header instead of off its edge. */
+@media (max-width:60rem){.moremenu{position:fixed;top:4.25rem;left:1rem;right:1rem;width:auto}}
 .acct{display:flex;align-items:center;gap:.75rem;font-size:1rem;font-weight:600}
 .acct a{text-decoration:none}
 .acct a:not(.btn){color:var(--ink)}
@@ -545,7 +572,7 @@ html[data-wide] main .wrap{max-width:100rem}
 .userbtn:hover,.userbtn[aria-expanded=true]{background:var(--bone);color:var(--ink);border-color:var(--stone-2)}
 .avatar{display:grid;place-items:center;width:2rem;height:2rem;flex:none;border-radius:50%;
   background:var(--accent);color:var(--on-accent);font-size:.8rem;font-weight:700}
-.uname{max-width:11rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uname{max-width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .userbtn .i{width:.9em;height:.9em}
 .menu{position:absolute;right:0;top:calc(100% + .5rem);z-index:60;min-width:16rem;padding:.4rem;display:grid;gap:.1rem}
 .menuhead{padding:.6rem .7rem .75rem;margin:0;display:grid;gap:.2rem;border-bottom:1px solid var(--stone)}

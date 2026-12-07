@@ -539,7 +539,9 @@ def my_matches(db: Session = Depends(get_db),
         # validation during signup). Ask for it now rather than showing an
         # empty matches page.
         return RedirectResponse("/profile", status_code=303)
-    return RedirectResponse(f"/c/{profile.id}", status_code=303)
+    # "Matches" in the menu is the signed-in home: today's best matches with
+    # the bids and deadlines beside them. The full list is /c/<id>, one click on.
+    return RedirectResponse("/", status_code=303)
 
 
 def _welcome(db: Session) -> str:

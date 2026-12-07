@@ -183,3 +183,24 @@ def test_signed_out_and_no_profile_are_unchanged(home, session_factory):
     other.post("/auth/signup", json={"email": "new@example.invalid", "password": "coconut-husk-2026"})
     r = other.get("/", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/browse"
+
+
+def test_menu_live_tenders_matches_and_more(home):
+    """The header: Live Tenders first, then Matches (this page), Dashboard and
+    About; Home is gone. More lists three features that are not built yet, so
+    they are marked Soon and lead nowhere."""
+    c, _sf = home
+    html = c.get("/").text
+    nav = html[html.index('<nav aria-label="Main">'):html.index("</nav>")]
+    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/about"]
+    assert ">Home<" not in nav and "Live Tenders</a>" in nav
+    more = html[html.index("<details class=more"):html.index("</details>")]
+    for item in ("Post a private tender", "See private tenders", "Find a JV partner"):
+        assert item in more, item
+    assert more.count("<em>Soon</em>") == 3 and "href=" not in more
+    js = "".join(page_scripts(html))
+    assert "_path === '/'           ? '/matches'" in js and "[data-more]" in js
+    # /matches opens this page; the full list stays one click away
+    r = c.get("/matches", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert "See all" in html and re.search(r'class=hinmore href="/c/\d+"', html)

@@ -132,13 +132,23 @@ function flash(html, kind){
 // through page() on every handler, and it cannot fall out of sync with the URL.
 const _path = location.pathname;
 const _section =
+  _path === '/'           ? '/matches' :
   _path.startsWith('/c/') ? '/matches' :
   _path.startsWith('/t/') ? '/browse' :
   _path === '/profile'    ? '/matches' :
   _path === '/wishlist'   ? '/dashboard' :
-  _path.startsWith('/buyer') ? '/' : _path;
+  _path.startsWith('/buyer') ? '/browse' : _path;
 for(const a of document.querySelectorAll('.top nav a')){
   if(a.getAttribute('href') === _section) a.setAttribute('aria-current','page');
+}
+
+// The header's More menu (a <details>, so it opens without this): close it on
+// a click anywhere else, and on Escape, the way a menu is expected to behave.
+for(const more of document.querySelectorAll('[data-more]')){
+  document.addEventListener('click', e => { if(more.open && !more.contains(e.target)) more.open = false; });
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && more.open){ more.open = false; more.querySelector('summary').focus(); }
+  });
 }
 
 function resend(){

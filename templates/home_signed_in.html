@@ -14,7 +14,7 @@
   <h1 id=hinhi>{{ greeting }}, {{ short }}</h1>
   <p class=hinlede>{% if new_today %}<b>{{ new_today|num }} new tender{{ '' if new_today == 1 else 's' }}</b> {{ 'fits' if new_today == 1 else 'fit' }} {{ short }} today.{% else %}No new matching tenders today yet.{% endif %}
   {% if d.closing_within_7 %}<b>{{ d.closing_within_7|num }}</b> of your matches close{{ 's' if d.closing_within_7 == 1 else '' }} this week.{% else %}None of your matches close this week.{% endif %}</p>
-  <p class=hinacts><a class="hinbtn solid" href="/matches">See today's matches</a><a class="hinbtn line" href="/dashboard">Open my dashboard</a></p>
+  <p class=hinacts><a class="hinbtn solid" href="/?tab=new#top">See today's matches</a><a class="hinbtn line" href="/dashboard">Open my dashboard</a></p>
  </div>
  <a class=hinprof href="/profile">
   <span class="ring p{{ p5 }}" aria-hidden=true><b>{{ pct }}%</b></span>
@@ -25,10 +25,10 @@
 </section>
 
 <section class=hinkpis aria-label="Your numbers">
- <a href="/matches" class="hinkpi g">{{ icon('star') }}<span><span>New matches today</span><b>{{ new_today|num }}</b>
+ <a href="/?tab=new#top" class="hinkpi g">{{ icon('star') }}<span><span>New matches today</span><b>{{ new_today|num }}</b>
   <em class="{{ 'up' if new_change > 0 else 'flat' }}">{% if new_change > 0 %}+{{ new_change }} vs yesterday{% elif new_change < 0 %}{{ -new_change }} fewer than yesterday{% else %}same as yesterday{% endif %}</em></span></a>
- <a href="/matches" class="hinkpi b">{{ icon('stack-simple') }}<span><span>All your matches</span><b>{{ d.total|num }}</b><em>open now</em></span></a>
- <a href="/matches" class="hinkpi o">{{ icon('clock-countdown') }}<span><span>Closing in 7 days</span><b>{{ d.closing_within_7|num }}</b><em>yours</em></span></a>
+ <a href="/c/{{ company.id }}" class="hinkpi b">{{ icon('stack-simple') }}<span><span>All your matches</span><b>{{ d.total|num }}</b><em>open now</em></span></a>
+ <a href="/c/{{ company.id }}?sort=deadline" class="hinkpi o">{{ icon('clock-countdown') }}<span><span>Closing in 7 days</span><b>{{ d.closing_within_7|num }}</b><em>yours</em></span></a>
  <a href="/dashboard#saved" class="hinkpi v">{{ icon('heart') }}<span><span>Saved &middot; Ready to fill</span><b>{{ n_saved - n_bids }} &middot; {{ n_bids }}</b><em>on dashboard</em></span></a>
 </section>
 
@@ -67,7 +67,7 @@
  {%- else %}<div class=empty><p>
   {%- if tab == 'new' %}None of today's new tenders match your answers yet. <a href="/?tab=fit#top">See your best matches</a>.
   {%- else %}Nothing matches your answers yet. Broaden the sectors, drop a state, or lower the preparation days on your <a href="/profile">answers</a>.{% endif %}</p></div>{% endif %}
- {%- if d.total %}<a class=hinmore href="/matches">See all {{ d.total|num }} matches &rarr;</a>{% endif %}
+ {%- if d.total %}<a class=hinmore href="/c/{{ company.id }}">See all {{ d.total|num }} matches &rarr;</a>{% endif %}
 </section>
 
 <aside class=hinaside>
