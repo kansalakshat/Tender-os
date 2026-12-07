@@ -142,7 +142,8 @@ def test_verdict_levels_and_missing_documents():
     t2 = N(title="Supply of pens", estimated_value=None, raw_payload={"min_turnover": 1_000_000})
     assert verdict(t2, rich, [])[0] == "eligible"
     poor = N(annual_turnover=500_000, years_in_business=6, registrations=[])
-    assert verdict(t2, poor, [])[0] == "not_eligible"
+    assert verdict(t2, poor, CONF)[0] == "not_eligible"
+    assert verdict(t2, poor, [])[0] == "check"
     assert verdict(t2, None, [])[0] == "check"
     assert verdict(N(title="x", estimated_value=None, raw_payload={}), rich, [])[0] == "check"
 
@@ -158,13 +159,13 @@ def test_unmapped_documents_are_not_missing_and_mse_relaxation():
     code, items, missing = verdict(t, rich, [])
     assert code == "eligible" and missing == []
     assert any(i.label == "Also asked for" and "Additional Doc 1" in i.detail for i in items)
-    assert verdict(t, poor, [])[0] == "not_eligible"
+    assert verdict(t, poor, CONF)[0] == "not_eligible"
     mse = N(annual_turnover=500_000, years_in_business=5, registrations=["mse"])
-    assert verdict(t, mse, [])[0] == "not_eligible"
+    assert verdict(t, mse, CONF)[0] == "not_eligible"
     t.raw_payload = {**raw, "mse_relaxation": "Yes"}
-    code, items, _ = verdict(t, mse, [])
+    code, items, _ = verdict(t, mse, CONF)
     assert code == "check" and any("relaxes turnover" in i.detail for i in items)
-    assert verdict(t, poor, [])[0] == "not_eligible"
+    assert verdict(t, poor, CONF)[0] == "not_eligible"
 
 
 def test_badge_matches_page_verdict_with_emd(db):
@@ -178,3 +179,22 @@ def test_badge_matches_page_verdict_with_emd(db):
     co = N(annual_turnover=5_000_000, years_in_business=5, registrations=[])
     page = verdict(N(title="Pens", estimated_value=None, raw_payload=raw), co, [])[0]
     assert page == "check" and badges(db, co, [1], []) == {1: "check"}
+
+
+CONF = [__import__("types").SimpleNamespace(doc_type="turnover", confirmed=True)]
+
+
+def test_doc_type_for_real_labels():
+    from app.eligibility import _doc_type_for
+    assert [_doc_type_for(x) for x in ("GST Certificate", "PAN Card", "ISO 9001 Certificate",
+                                       "MSE Certificate", "Bidder Turnover")] == [
+        "gst", "pan", "iso", "udyam", "turnover"]
+    assert _doc_type_for("Company panel list") is None
+
+
+def test_years_shortfall_is_only_check():
+    from types import SimpleNamespace as N
+    from app.eligibility import verdict
+    t = N(title="Pens", estimated_value=None, raw_payload={"min_experience_years": 5})
+    young = N(annual_turnover=None, years_in_business=1, registrations=[])
+    assert verdict(t, young, CONF)[0] == "check"

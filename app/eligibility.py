@@ -211,7 +211,7 @@ _LABELS = {"eligible": "Eligible", "check": "Check", "not_eligible": "Not eligib
 
 def _doc_type_for(label: str) -> str | None:
     return next((t for w, t in _DOC_WORDS
-                 if re.search(rf"\b{w}" + ("\b" if len(w) <= 4 else ""), label, re.I)), None)
+                 if re.search(rf"\b{w}" + (r"\b" if len(w) <= 4 else ""), label, re.I)), None)
 
 
 def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
@@ -228,6 +228,8 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
     raw = raw if isinstance(raw, dict) else {}
     failed = unknown = False
     printed = False
+    have = {getattr(d, "doc_type", None) for d in documents or []
+            if getattr(d, "confirmed", False)}
 
     need = _decimal(raw.get("min_turnover"))
     if need is not None:
@@ -248,7 +250,9 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
                                   f"and you have {_inr(mine)}, but it relaxes turnover for "
                                   "MSEs and startups. Check the bid to see if you qualify.", True))
             else:
-                failed |= not ok
+                # Only a confirmed turnover document makes the figure firm enough
+                # to turn a shortfall into "not eligible"; a typed one is "check".
+                failed |= not ok and "turnover" in have
                 items.append(Item(ok, "Minimum turnover", f"The bid asks for {_inr(need)}. "
                                   f"Yours: {_inr(mine)}.", True))
 
@@ -261,13 +265,10 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
             items.append(Item(False, "Years of experience", f"The bid asks for {int(years) if years == int(years) else years} "
                               "years of past experience. Add your years in business.", True))
         else:
-            ok = mine >= years
-            failed |= not ok
+            ok = mine >= years       # typed only, so a shortfall is "check", never "not eligible"
             items.append(Item(ok, "Years of experience", f"The bid asks for {int(years) if years == int(years) else years} "
                               f"years. Yours: {mine}.", True))
 
-    have = {getattr(d, "doc_type", None) for d in documents or []
-            if getattr(d, "confirmed", False)}
     required = raw.get("required_documents")
     missing = []
     if isinstance(required, list):

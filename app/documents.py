@@ -8,15 +8,16 @@ storage key or a path.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import secrets
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -311,13 +312,11 @@ async def upload(request: Request, db: Session = Depends(get_db),
         status_code=201)
 
 
-@router.post("/profile/documents/{doc_id}")
-def confirm(doc_id: int, payload: Any = Body(None), db: Session = Depends(get_db),
-            user: User | None = Depends(current_user)):
+def _confirm(db: Session, user: User | None, doc_id: int, raw: bytes) -> dict:
     company = _company(db, user)
     doc = _own_doc(db, user, doc_id)
     try:
-        body = ConfirmIn.model_validate(payload)
+        body = ConfirmIn.model_validate(json.loads(raw))
         fields = _clean_fields(doc.doc_type, body.fields)
     except (ValidationError, ValueError, TypeError):
         raise HTTPException(422, "Some of those details look wrong. Please check them.") from None
@@ -326,6 +325,12 @@ def confirm(doc_id: int, payload: Any = Body(None), db: Session = Depends(get_db
     recompute(db, company)
     db.commit()
     return _out(doc)
+
+
+@router.post("/profile/documents/{doc_id}")
+async def confirm(doc_id: int, request: Request, db: Session = Depends(get_db),
+                  user: User | None = Depends(current_user)):
+    return await run_in_threadpool(_confirm, db, user, doc_id, await request.body())
 
 
 @router.get("/profile/documents/{doc_id}/file")

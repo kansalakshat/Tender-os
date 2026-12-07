@@ -148,3 +148,11 @@ def test_delete_clears_the_figure_it_gave(env):
     assert float(sf().query(Company).filter_by(name="A Co").one().annual_turnover) == 5e8
     c.post(f"/profile/documents/{i}/delete", follow_redirects=False)
     assert sf().query(Company).filter_by(name="A Co").one().annual_turnover is None
+
+
+def test_confirm_with_malformed_json_gets_a_sentence(env):
+    c, u, *_ = env
+    i = up(as_(c, u["a"]), GST).json()["id"]
+    r = c.post(f"/profile/documents/{i}", content=b"not json",
+               headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str)

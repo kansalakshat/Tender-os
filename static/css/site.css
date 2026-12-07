@@ -1415,3 +1415,4 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 .vbadge.eligible{background:#E3F4EA;color:#17653A}
 .vbadge.not_eligible{background:#FBE5E3;color:#8E1D15}
 .vline{font-size:1.05rem}
+#pastBids .rside b{white-space:nowrap}
