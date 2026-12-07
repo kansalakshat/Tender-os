@@ -71,3 +71,8 @@ CLAUDE.md
 
 # Stray full copy of this repo, with its own .env files. Never commit it.
 /tender/
+
+# Old nested copy of the project: holds .env files and a database backup with
+# users' emails and password hashes. Never commit it.
+/tender/
+
