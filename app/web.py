@@ -690,27 +690,34 @@ def _questionnaire(db: Session) -> dict:
     }
 
 
-def _signed_in_away(user: User | None, next_: str | None):
+def _signed_in_away(user: User | None, next_: str | None, verify: str | None = None):
     """Someone already signed in has no use for these two pages: send them on
-    (to ?next= when it is a path on this site, else to the tenders)."""
-    if user is None:
+    (to ?next= when it is a path on this site, else to the tenders).
+
+    Except when the site itself sent them here to sign in as someone else: an
+    email-confirmation link opened while signed in to another account comes
+    here with ?verify=signin and its own address as ?next=. Sending them back
+    would bounce between the two for ever, so they get the form."""
+    if user is None or verify:
         return None
     safe = next_ if next_ and next_.startswith("/") and not next_.startswith(("//", "/\\")) else "/browse"
     return RedirectResponse(safe, status_code=303)
 
 
 @router.get("/signup", response_class=HTMLResponse)
-def signup_page(next: str | None = None, user: User | None = Depends(current_user)):
+def signup_page(next: str | None = None, verify: str | None = None,
+                user: User | None = Depends(current_user)):
     """The account only: email and password (or Google). It opens straight away;
     the questions about the company are on /profile, to answer any time."""
-    return _signed_in_away(user, next) or render(
+    return _signed_in_away(user, next, verify) or render(
         "auth.html", title="Create account", mode="create", google_configured=oauth.configured(),
         next=next)
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_page(next: str | None = None, user: User | None = Depends(current_user)):
-    return _signed_in_away(user, next) or render(
+def login_page(next: str | None = None, verify: str | None = None,
+               user: User | None = Depends(current_user)):
+    return _signed_in_away(user, next, verify) or render(
         "auth.html", title="Sign in", mode="signin", google_configured=oauth.configured(),
         next=next)
 
