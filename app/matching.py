@@ -624,7 +624,7 @@ def _candidates(db: Session, today: date) -> tuple[tuple, list]:
             # A new serverless instance starts from the snapshot in R2 and then
             # takes only the rows changed since it from Neon, below: a full load
             # is ~18 MB of Neon transfer, paid by every instance Vercel starts.
-            snap = load_snapshot() if os.getenv("VERCEL") else None
+            snap = load_snapshot() if _snapshots_on() else None
             if snap is not None:
                 c.update(snap, gen=0, list=None, full_at=time.monotonic())
             else:
@@ -699,6 +699,12 @@ _Row = namedtuple("_Row", [col.key for col in _SCORE_COLUMNS])
 # Terms are only valid for the patterns that found them.
 _PATTERNS_HASH = hashlib.sha1(
     json.dumps(SECTOR_PATTERNS, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def _snapshots_on() -> bool:
+    """Serverless, with R2 set up. A long-lived server loads once and keeps it."""
+    from . import r2
+    return bool(os.getenv("VERCEL")) and r2.configured()
 
 
 def _encode(row) -> list:

@@ -42,6 +42,7 @@ from .facts import sources
 from .geo import PORTAL_STATE, city_clause, fill_states, sector_clause, state_clause
 from .matching import (ALL_DISTRICTS, SECTOR_LABELS, STATES, find_matches, save_snapshot,
                        warm_candidates)
+from .matching import _snapshots_on as matching_snapshots_on
 from .models import Company, ConnectorRun, Source, Tender, User
 from .models import today_ist, utcnow
 from .retention import DEFAULT_RETENTION_DAYS, purge_expired
@@ -914,8 +915,8 @@ def cron_purge(request: Request):
 def _write_snapshot() -> int | None:
     """Match candidates to R2 for new instances to start from (matching.
     save_snapshot), right after the purge so it holds no expired rows. Rows
-    saved, or None if it failed: instances then load from Neon as before."""
-    if not os.getenv("VERCEL"):
+    saved, or None if it failed or is off: instances then load from Neon."""
+    if not matching_snapshots_on():
         return None
     try:
         with SessionLocal() as db:
