@@ -39,7 +39,7 @@ from . import activity, adminjobs, cppp_relay, oauth, security
 from .auth import current_user
 from .db import get_db, shared
 from .districts import DISTRICTS
-from .eligibility import REGISTRATIONS, checklist, needs_check
+from .eligibility import REGISTRATIONS, badges, needs_check, verdict, verdict_label
 from .facts import links as tender_links, money, preview_facts, sources, tender_facts
 from .geo import PORTAL_STATE, place_of, state_clause
 from .matching import (
@@ -55,7 +55,7 @@ from .matching import (
     strict_set,
     STRICT_LABELS,
 )
-from .models import Company, ConnectorRun, SavedSearch, Source, Tender, User, WishlistItem, ist, today_ist
+from .models import Company, CompanyDocument, ConnectorRun, SavedSearch, Source, Tender, User, WishlistItem, ist, today_ist
 
 log = logging.getLogger(__name__)
 
@@ -815,6 +815,15 @@ def _why_matched(shown) -> list[tuple[str, int]]:
     return [(WHY_LABELS[k], seen[k]) for k in sorted(seen, key=lambda k: (-seen[k], rank.index(k)))]
 
 
+def _my_documents(db: Session, company: Company | None):
+    """doc_type and confirmed for the company's documents: all eligibility reads."""
+    if company is None:
+        return []
+    return db.execute(
+        select(CompanyDocument.doc_type, CompanyDocument.confirmed)
+        .where(CompanyDocument.company_id == company.id)).all()
+
+
 @router.get("/c/{company_id}", response_class=HTMLResponse)
 def results(
     company_id: int,
@@ -857,8 +866,10 @@ def results(
     # pass, cached on the same digest key as everything else.
     other_total = match_digest(db, company, strict=set() if chosen else tight).total
     rows_by_id = hydrate(db, [tid for _s, _r, tid in scored])
+    verdicts = badges(db, company, list(rows_by_id), _my_documents(db, company))
     shown = [
-        (rows_by_id[tid], score, list(reasons), needs_check(rows_by_id[tid], company))
+        (rows_by_id[tid], score, list(reasons), needs_check(rows_by_id[tid], company),
+         verdicts.get(tid, "check"))
         for score, reasons, tid in scored
         if tid in rows_by_id      # purged between scoring and this render
     ]
@@ -1001,6 +1012,7 @@ def tender_detail(
 
     today = today_ist()
     company = _profile_of(db, user)
+    code, items, missing = verdict(t, company, _my_documents(db, company))
     label, _rank = days_left(t.deadline, today)
     facts = tender_facts(t, today)
     found = _document_for(db, t)
@@ -1022,7 +1034,8 @@ def tender_detail(
             company.years_in_business is None and company.annual_turnover is None
             and company.largest_similar_work is None and company.bid_capacity is None
             and company.emd_budget is None and not company.registrations),
-        checklist=checklist(t, company), summary=_summary(t, sectors, places, label),
+        checklist=items, verdict=code, verdict_label=verdict_label(code),
+        missing_documents=missing, summary=_summary(t, sectors, places, label),
         sectors=sectors, facts=facts, days_label=label,
         # The bid document is for signed-in visitors only. Signed out, its link
         # is not printed at all; the page shows a sign-in button in its place.

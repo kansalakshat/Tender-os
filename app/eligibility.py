@@ -199,3 +199,109 @@ def needs_check(tender, company) -> bool:
     whenever the value is unpublished, which is nearly every row, so flagging on
     them would flag everything and mean nothing."""
     return any(i.from_tender and not i.ok for i in checklist(tender, company))
+
+
+# Document labels a GeM bid asks for -> the company_documents type that answers it.
+_DOC_WORDS = (("turnover", "turnover"), ("experience", "work_order"),
+              ("past performance", "work_order"), ("gst", "gst"),
+              ("udyam", "udyam"), ("msme", "udyam"), ("mse", "udyam"),
+              ("pan", "pan"), ("iso", "iso"))
+_LABELS = {"eligible": "Eligible", "check": "Check", "not_eligible": "Not eligible"}
+
+
+def _doc_type_for(label: str) -> str | None:
+    text = " " + " ".join(re.findall(r"[a-z]+", label.lower())) + " "
+    return next((t for w, t in _DOC_WORDS if f" {w} " in text or w in ("turnover", "experience") and w in text), None)
+
+
+def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
+    """("eligible" | "check" | "not_eligible", items, missing document labels).
+
+    `documents` is the company's CompanyDocument rows (only doc_type and
+    confirmed are read). Not eligible only when a figure the tender prints is
+    definitely failed by the company's own figure; anything unknown is "check".
+    Never filters: callers show every tender whatever this says.
+    """
+    items = checklist(tender, company)
+    raw = getattr(tender, "raw_payload", None)
+    raw = raw if isinstance(raw, dict) else {}
+    failed = unknown = False
+    printed = False
+
+    need = _decimal(raw.get("min_turnover"))
+    if need is not None:
+        printed = True
+        mine = _decimal(getattr(company, "annual_turnover", None))
+        if mine is None:
+            unknown = True
+            items.append(Item(False, "Minimum turnover", f"The bid asks for average "
+                              f"annual turnover of {_inr(need)}. Add your turnover to "
+                              "your profile to check.", True))
+        else:
+            ok = mine >= need
+            failed |= not ok
+            items.append(Item(ok, "Minimum turnover", f"The bid asks for {_inr(need)}. "
+                              f"Yours: {_inr(mine)}.", True))
+
+    years = _decimal(raw.get("min_experience_years"))
+    if years is not None:
+        printed = True
+        mine = getattr(company, "years_in_business", None)
+        if mine is None:
+            unknown = True
+            items.append(Item(False, "Years of experience", f"The bid asks for {years:g} "
+                              "years of past experience. Add your years in business.", True))
+        else:
+            ok = mine >= years
+            failed |= not ok
+            items.append(Item(ok, "Years of experience", f"The bid asks for {years:g} "
+                              f"years. Yours: {mine}.", True))
+
+    have = {getattr(d, "doc_type", None) for d in documents or []
+            if getattr(d, "confirmed", False)}
+    required = raw.get("required_documents")
+    missing = []
+    if isinstance(required, list):
+        printed = True
+        missing = [str(x) for x in required if isinstance(x, str)
+                   and _doc_type_for(x) not in have]
+    if missing:
+        items.append(Item(False, "Documents to have ready",
+                          "The bid asks for: " + ", ".join(missing) + ".", True))
+
+    if failed:
+        return "not_eligible", items, missing
+    clear = printed and not unknown and not missing and \
+        not any(i.from_tender and not i.ok for i in items)
+    return ("eligible" if clear else "check"), items, missing
+
+
+def verdict_label(code: str) -> str:
+    return _LABELS.get(code, "Check")
+
+
+def badges(db, company, tender_ids, documents) -> dict[int, str]:
+    """tender id -> verdict code, for a page of matches. Reads only the three
+    keys from raw_payload in SQL, never the whole payloads."""
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from .models import Tender
+
+    if not tender_ids:
+        return {}
+    p = Tender.raw_payload
+    rows = db.execute(select(
+        Tender.id, Tender.title, Tender.estimated_value,
+        p["min_turnover"].as_float(), p["min_experience_years"].as_float(),
+        p["required_documents"].as_json(),
+    ).where(Tender.id.in_(list(tender_ids)))).all()
+    out = {}
+    for tid, title, value, turnover, years, required in rows:
+        raw = {k: v for k, v in (("min_turnover", turnover),
+                                 ("min_experience_years", years),
+                                 ("required_documents", required)) if v is not None}
+        out[tid] = verdict(SimpleNamespace(title=title, estimated_value=value,
+                                           raw_payload=raw), company, documents)[0]
+    return out

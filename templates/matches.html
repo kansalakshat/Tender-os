@@ -67,12 +67,13 @@
   {%- if shown %}
   {%- if sort != 'score' %}<p class=hint>Tenders missing the value you sort by go to the end.{% if sort == 'distance' %} Distance: your districts first, then your states, then tenders that name neither.{% endif %}</p>{% endif %}
   <ol>
-  {%- for t, score, reasons, check in shown %}
+  {%- for t, score, reasons, check, verdict in shown %}
    {%- set where = place_of(t) %}
    <li>
     <b class="mxscore {{ 'hi' if score >= 70 else 'mid' if score >= 40 else 'lo' }}">{{ score }}%</b>
     <div class=mxt><a href="/t/{{ t.id }}">{{ t.title }}</a>
      <span>{{ t.organization or 'Unnamed buyer' }}{% if where[0] %} &middot; {{ [where[1], where[0]]|select|join(', ') }}{% endif %}</span>
+     <span class="vbadge {{ verdict }}">{{ {'eligible': 'Eligible', 'not_eligible': 'Not eligible'}.get(verdict, 'Check') }}</span>
      {%- if reasons or check %}<small>{{ (reasons + (['check eligibility'] if check else []))|join(' · ') }}</small>{% endif %}</div>
     <a class=mxwa href="/t/{{ t.id }}" data-share="{{ t.id }}" data-title="{{ t.title }}" aria-label="Share on WhatsApp">{{ icon('share') }}</a>
     <a class="hbtn ghost sm" href="/t/{{ t.id }}">View Tender{{ icon('arrow-right') }}</a>

@@ -344,3 +344,16 @@ def test_candidates_follow_changes_without_reloading_everything(db):
         assert full_loads == []
     finally:
         matching._load_all = real
+
+
+def test_badges_read_only_three_keys_and_never_hide(db):
+    from types import SimpleNamespace as N
+    from app.eligibility import badges
+    from app.models import Source, Tender
+    src = Source(name="GeM", base_url="https://x"); db.add(src); db.flush()
+    db.add_all([Tender(id=1, source_id=src.id, external_ref="a", source_url="u", title="Pens",
+                       status="open", raw_payload={"min_turnover": 5_000_000, "junk": "x" * 10}),
+                Tender(id=2, source_id=src.id, external_ref="b", source_url="u", title="Ink",
+                       status="open", raw_payload=None)]); db.commit()
+    co = N(annual_turnover=1_000_000, years_in_business=5, registrations=[])
+    assert badges(db, co, [1, 2], []) == {1: "not_eligible", 2: "check"}
