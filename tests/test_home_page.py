@@ -85,21 +85,30 @@ def test_home_buyer_panel_and_demo_button(db_with_buyers, monkeypatch):
     assert html.count("class=bxpick") == html.count("data-buyer=")
     # the buyer picker sends a state, and works without JavaScript
     assert "<select id=bpick name=state>" in html
-    # every state is offered; no per-state counts until a tender's state is
-    # stored at ingest (counting them by regex timed the page out)
+    # only states with open tenders are offered, each with its count
     picker = html[html.index("<select id=bpick"):html.index("</select>", html.index("<select id=bpick"))]
-    assert '<option value="Madhya Pradesh">Madhya Pradesh</option>' in picker and "data-n=" not in picker
+    assert 'value="Madhya Pradesh" data-n="2"' in picker and "Goa" not in picker
     assert html.count("<noscript><button") == 2
     # no video configured: the hero offers to book a demo, not to watch one
     hero = html[html.index("class=hxctas"):html.index("class=hxart")]
     assert "Book a Demo" in hero and "Watch Demo" not in hero
 
 
-def test_state_picker_fills_the_space_beside_the_map(db_with_buyers, monkeypatch):
-    """No state counts on the page: a picker stands beside the map. Its links
-    open Browse with filters Browse already reads; the page does no counting."""
+def test_state_picker_fills_the_space_beside_the_map(session_factory, monkeypatch):
+    """No open tender names a state (a national portal's only): a picker stands
+    beside the map instead of an empty Top States list. Its links open Browse
+    with filters Browse already reads."""
+    monkeypatch.setattr(web, "today_ist", lambda: TODAY)
     monkeypatch.setitem(web._env.globals, "demo_video", "")
-    app.dependency_overrides[get_db] = lambda: db_with_buyers()
+    with session_factory() as db:
+        cppp = Source(name="CPPP", base_url="https://eprocure.gov.in", license="p",
+                      robots_txt_allowed=True)
+        db.add(cppp)
+        db.flush()
+        db.add(Tender(source_id=cppp.id, external_ref="r", source_url="ur", title="Track work",
+                      organization="Ministry of Railways", deadline=TODAY + timedelta(days=9)))
+        db.commit()
+    app.dependency_overrides[get_db] = lambda: session_factory()
     try:
         html = TestClient(app).get("/").text
     finally:

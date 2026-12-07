@@ -13,14 +13,19 @@ against the live MP listing; retune them when the corpus grows.
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
+import json
 import logging
 import math
+import os
 import re
 import threading
 import time
+from collections import namedtuple
 from dataclasses import dataclass
 from functools import lru_cache
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select
@@ -196,15 +201,30 @@ def derive_sectors(*texts: str | None) -> set[str]:
 _TERM_CACHE = 250_000
 
 
-@lru_cache(maxsize=_TERM_CACHE)
+# Terms read out of a candidates snapshot (load_snapshot): {sector: {title:
+# terms}}, and every title the snapshot covered. A covered title missing from a
+# sector's dict hit nothing there. Assigned once, whole, never mutated.
+_SEEDED: dict[str, dict[str, frozenset[str]]] = {}
+_SEEDED_TITLES: frozenset[str] = frozenset()
+_NO_TERMS: frozenset[str] = frozenset()
+
+
 def sector_terms(sector: str, title: str | None) -> frozenset[str]:
     """The distinct terms of a sector's pattern that the title actually hit.
 
-    Memoised, and returns a frozenset so a caller cannot corrupt the cache: within
-    one search each (sector, title) is asked for twice -- once to build the corpus
-    term frequencies, once to score and explain the row -- and the regex is the
-    single most expensive thing in the request.
+    Returns a frozenset so a caller cannot corrupt the cache: within one search
+    each (sector, title) is asked for twice -- once to build the corpus term
+    frequencies, once to score and explain the row -- and the regex is the
+    single most expensive thing in the request. A title the snapshot covered
+    is answered from it, with no regex at all.
     """
+    if title in _SEEDED_TITLES:
+        return _SEEDED[sector].get(title, _NO_TERMS)
+    return _sector_terms(sector, title)
+
+
+@lru_cache(maxsize=_TERM_CACHE)
+def _sector_terms(sector: str, title: str | None) -> frozenset[str]:
     low = (title or "").lower()
     if not any(a in low for a in _ANCHORS[sector]):
         return frozenset()
@@ -601,9 +621,16 @@ def _candidates(db: Session, today: date) -> tuple[tuple, list]:
     with _CANDIDATES_LOCK:
         c = _CANDIDATES
         if not c:
-            c.update(stamp=stamp, gen=0, rows=_load_all(db, today), list=None,
-                     full_at=time.monotonic())
-        elif c["stamp"] != stamp:
+            # A new serverless instance starts from the snapshot in R2 and then
+            # takes only the rows changed since it from Neon, below: a full load
+            # is ~18 MB of Neon transfer, paid by every instance Vercel starts.
+            snap = load_snapshot() if os.getenv("VERCEL") else None
+            if snap is not None:
+                c.update(snap, gen=0, list=None, full_at=time.monotonic())
+            else:
+                c.update(stamp=stamp, gen=0, rows=_load_all(db, today), list=None,
+                         full_at=time.monotonic(), full_on=today)
+        if c["stamp"] != stamp:
             since = c["stamp"][1]
             fresh = db.execute(select(*_SCORE_COLUMNS).where(
                 Tender.last_updated_at > since - _CLOCK_SLACK)).all() if since else None
@@ -611,7 +638,7 @@ def _candidates(db: Session, today: date) -> tuple[tuple, list]:
             # the delta; more new rows than the delta returned means exactly that.
             if fresh is None or stamp[0] - c["stamp"][0] > len(fresh):
                 c.update(rows=_load_all(db, today), gen=c["gen"] + 1,
-                         full_at=time.monotonic())
+                         full_at=time.monotonic(), full_on=today)
             else:
                 for r in fresh:
                     if _biddable(r, today):
@@ -648,11 +675,97 @@ def _reload_candidates(stamp: tuple, today: date) -> None:
             rows = _load_all(db, today)
         with _CANDIDATES_LOCK:
             _CANDIDATES.update(rows=rows, stamp=stamp, gen=_CANDIDATES["gen"] + 1,
-                               list=None, full_at=time.monotonic())
+                               list=None, full_at=time.monotonic(), full_on=today)
     except Exception:
         logging.getLogger(__name__).exception("reloading match candidates failed")
     finally:
         _CANDIDATES["reloading"] = False
+
+
+# ---- candidates snapshot ---------------------------------------------------
+#
+# Every new Vercel instance used to load all open tenders' scoring columns from
+# Neon (~18 MB, and the free plan has 5 GB of transfer a month) and run every
+# sector regex over every title (~8 s) before it could show anyone a match.
+# /cron/purge writes the candidates, with each title's sector terms, to R2
+# once a day; an instance starts from that (R2 charges nothing to read) and
+# asks Neon only for the rows changed since, through the usual delta.
+
+SNAPSHOT_KEY = "cache/match-candidates.json.gz"
+# The snapshot is kept current by deltas; a full reload this often catches
+# anything no timestamp records (a row deleted while still open).
+_SNAPSHOT_FULL_EVERY_DAYS = 7
+_Row = namedtuple("_Row", [col.key for col in _SCORE_COLUMNS])
+# Terms are only valid for the patterns that found them.
+_PATTERNS_HASH = hashlib.sha1(
+    json.dumps(SECTOR_PATTERNS, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def _encode(row) -> list:
+    return [v.isoformat() if isinstance(v, date) else str(v) if isinstance(v, Decimal) else v
+            for v in row]
+
+
+def _decode(values: list) -> _Row:
+    r = _Row(*values)
+    return r._replace(
+        estimated_value=Decimal(r.estimated_value) if r.estimated_value is not None else None,
+        deadline=date.fromisoformat(r.deadline) if r.deadline else None,
+        published_date=date.fromisoformat(r.published_date) if r.published_date else None)
+
+
+def save_snapshot(db: Session) -> int:
+    """Bring the candidates up to date and write them to R2. Returns rows saved.
+    Raises r2.R2Error if storage is unavailable."""
+    from . import r2
+    today = today_ist()
+    _candidates(db, today)
+    with _CANDIDATES_LOCK:
+        c = _CANDIDATES
+        if (today - c["full_on"]).days >= _SNAPSHOT_FULL_EVERY_DAYS:
+            c.update(rows=_load_all(db, today), gen=c["gen"] + 1, list=None,
+                     full_at=time.monotonic(), full_on=today)
+        rows = [r for r in c["rows"].values() if _biddable(r, today)]
+        stamp, full_on = c["stamp"], c["full_on"]
+    # {sector: {term: [row positions]}}: far smaller than terms per title.
+    terms: dict[str, dict[str, list[int]]] = {s: {} for s in SECTOR_PATTERNS}
+    for i, r in enumerate(rows):
+        for sec in SECTOR_PATTERNS:
+            for term in sector_terms(sec, r.title):
+                terms[sec].setdefault(term, []).append(i)
+    body = {"v": 1, "patterns": _PATTERNS_HASH, "full_on": full_on.isoformat(),
+            "stamp": [stamp[0], stamp[1].isoformat() if stamp[1] else None],
+            "rows": [_encode(r) for r in rows], "terms": terms}
+    r2.put(SNAPSHOT_KEY, gzip.compress(json.dumps(body, separators=(",", ":")).encode(), 6),
+           "application/gzip")
+    return len(rows)
+
+
+def load_snapshot() -> dict | None:
+    """The snapshot as _CANDIDATES fields, seeding sector terms, or None when
+    there is none or it cannot be read (the caller then loads from Neon)."""
+    global _SEEDED, _SEEDED_TITLES
+    from . import r2
+    try:
+        body = json.loads(gzip.decompress(r2.get(SNAPSHOT_KEY)))
+        if body.get("v") != 1:
+            return None
+        rows = [_decode(v) for v in body["rows"]]
+        count, newest = body["stamp"]
+        snap = {"rows": {r.id: r for r in rows}, "full_on": date.fromisoformat(body["full_on"]),
+                "stamp": (count, datetime.fromisoformat(newest) if newest else None)}
+    except Exception:
+        logging.getLogger(__name__).exception("no usable match snapshot; loading from the database")
+        return None
+    if body.get("patterns") == _PATTERNS_HASH:
+        seeded: dict[str, dict[str, set]] = {s: {} for s in SECTOR_PATTERNS}
+        for sec, by_term in body["terms"].items():
+            for term, positions in by_term.items():
+                for i in positions:
+                    seeded[sec].setdefault(rows[i].title, set()).add(term)
+        _SEEDED = {s: {t: frozenset(v) for t, v in d.items()} for s, d in seeded.items()}
+        _SEEDED_TITLES = frozenset(r.title for r in rows)
+    return snap
 
 
 def match_digest(db: Session, profile, today: date | None = None,

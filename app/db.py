@@ -64,7 +64,26 @@ def get_engine():
         _engine = create_engine(DATABASE_URL, future=True, **_pool_options())
         if not isinstance(_engine.pool, NullPool):
             _ping_when_idle(_engine)
+        if os.getenv("VERCEL"):
+            _limit_statements(_engine)
     return _engine
+
+
+# Longest any one statement may run for the site. Vercel stops the function at
+# its own limit, but Postgres keeps running a query whose client has gone, and
+# that is Neon compute spent on nobody. Website only (the VERCEL check above):
+# the fetching laptop's jobs and migrations run long on purpose.
+STATEMENT_TIMEOUT_MS = 60_000
+
+
+def _limit_statements(engine) -> None:
+    # SET LOCAL at the start of every transaction, not a startup option: Neon's
+    # pooler refuses `options=-c statement_timeout=...` outright ("unsupported
+    # startup parameter"), and a plain SET would leak to whoever gets the pooled
+    # connection next. SET LOCAL ends with the transaction it was set in.
+    @event.listens_for(engine, "begin")
+    def _begin(conn):
+        conn.exec_driver_sql(f"SET LOCAL statement_timeout = {STATEMENT_TIMEOUT_MS}")
 
 
 # The database is in us-east-1 and the server is not: every round trip is ~270 ms.

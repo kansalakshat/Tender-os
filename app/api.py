@@ -39,8 +39,9 @@ from .connectors import REGISTRY
 from .db import SessionLocal, get_db
 from .districts import DISTRICTS
 from .facts import sources
-from .geo import PORTAL_STATE, city_clause, sector_clause, state_clause
-from .matching import ALL_DISTRICTS, SECTOR_LABELS, STATES, find_matches, warm_candidates
+from .geo import PORTAL_STATE, city_clause, fill_states, sector_clause, state_clause
+from .matching import (ALL_DISTRICTS, SECTOR_LABELS, STATES, find_matches, save_snapshot,
+                       warm_candidates)
 from .models import Company, ConnectorRun, Source, Tender, User
 from .models import today_ist, utcnow
 from .retention import DEFAULT_RETENTION_DAYS, purge_expired
@@ -860,7 +861,16 @@ def cron_ingest(request: Request):
             if connector is not None:
                 connector.close()
 
+    # Rows saved by a fetcher still on older code have no states yet; work
+    # them out now, a bounded number, so the state filter stays a lookup.
+    try:
+        with SessionLocal() as db:
+            filled = fill_states(db, only_open_on=today_ist(), limit=20_000)
+    except Exception:
+        log.exception("cron/ingest: filling tender states failed")
+        filled = None
     return {
+        "filled_states": filled,
         "ran": results,
         "skipped": skipped,                # browser-driven; not runnable here
         "not_reached": unreached,          # ran out of budget; next run picks them up
@@ -893,7 +903,23 @@ def cron_purge(request: Request):
         return {
             "deleted": 0,
             "detail": "RETENTION_DAYS is unset, so nothing is deleted",
+            "snapshot": _write_snapshot(),
         }
     deleted = purge_expired(DEFAULT_RETENTION_DAYS, session_factory=SessionLocal)
     log.info("cron/purge deleted %d tender(s)", deleted)
-    return {"deleted": deleted, "retention_days": DEFAULT_RETENTION_DAYS}
+    return {"deleted": deleted, "retention_days": DEFAULT_RETENTION_DAYS,
+            "snapshot": _write_snapshot()}
+
+
+def _write_snapshot() -> int | None:
+    """Match candidates to R2 for new instances to start from (matching.
+    save_snapshot), right after the purge so it holds no expired rows. Rows
+    saved, or None if it failed: instances then load from Neon as before."""
+    if not os.getenv("VERCEL"):
+        return None
+    try:
+        with SessionLocal() as db:
+            return save_snapshot(db)
+    except Exception:
+        log.exception("cron/purge: writing the match snapshot failed")
+        return None
