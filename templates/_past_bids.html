@@ -1,0 +1,23 @@
+{#- Similar finished GeM bids, filled into the tender page's #pastBids slot by
+    GET /t/<id>/past-bids (app/bids.py). Business names and prices only. -#}
+{% if results -%}
+<section class=more><h2>Similar GeM bids that finished</h2>
+<p class=hint>What other buyers paid for similar items in the last 6 months, and who offered the lowest prices.</p>
+<ol class=rows>
+{%- for r in results %}
+<li class=row>
+<div class=rmain>
+<p class=rorg>{{ r.buyer or 'Buyer not shown' }}</p>
+<p class=t>{{ r.item }}</p>
+<p class=rowsum>{% if r.bid_end_date %}Closed {{ r.bid_end_date|short_date }}{% endif %}{% if r.bid_number %} &middot; {{ r.bid_number }}{% endif %}</p>
+{%- set top = r.bidders[:3] %}{%- if top %}
+<ul class=chips>
+{%- for b in top %}<li><b>{{ b.rank }}</b> {{ b.seller }}{% if b.price is not none %}: {{ money(b.price) }}{% endif %}</li>{% endfor -%}
+</ul>
+{%- endif %}
+</div>
+<div class=rside><div class=box><span>Award value</span>{% if r.award_value is not none %}<b>{{ money(r.award_value) }}</b>{% else %}<b class=none>Not shown</b>{% endif %}</div></div>
+</li>
+{%- endfor %}
+</ol></section>
+{%- endif %}
