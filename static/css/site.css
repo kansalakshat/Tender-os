@@ -770,7 +770,6 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .pwshow[aria-pressed=true] .i+.i{display:inline}
 .aphint{margin:-1rem 0 1.25rem;font-size:.85rem;color:var(--faint)}
 .authgo{width:100%}
-.apbox #err:empty{display:none}
 .apnew{margin-top:1.75rem;padding-top:1.5rem;border-top:1px solid var(--hair);text-align:center}
 .apnew p{margin:0 0 .75rem;color:var(--muted)}
 .apnew .btn{width:100%;border-width:1.5px;border-color:var(--accent);color:var(--accent);font-weight:700}
