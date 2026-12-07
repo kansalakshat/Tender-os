@@ -278,6 +278,9 @@
  </div>
 </div>
 
+{# GeM bid history (app/bids.py), filled by tender.js; empty when none. #}
+<div id=pastBids data-src="/t/{{ t.id }}/past-bids"></div>
+
 <div id=moreSlot data-src="/t/{{ t.id }}/extras"><section class="more sk" aria-busy=true>
  <p class=hint>Finding other tenders from this buyer and similar work&hellip;</p>
  <ol class=rows>

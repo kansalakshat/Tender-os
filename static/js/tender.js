@@ -31,6 +31,17 @@ fetch(document.getElementById('moreSlot').dataset.src, {credentials: 'same-origi
     document.getElementById('moreSlot').innerHTML = note;
   });
 
+// Similar past GeM bids (app/bids.py): a server-rendered, autoescaped fragment.
+// Optional, so a failure just leaves the slot empty.
+(function () {
+  var slot = document.getElementById('pastBids');
+  if (!slot) return;
+  fetch(slot.dataset.src, {credentials: 'same-origin'})
+    .then(function (r) { return r.ok ? r.text() : ''; })
+    .then(function (html) { slot.innerHTML = html; })
+    .catch(function () {});
+})();
+
 // The CPPP box. Each start runs a cloud browser, so only a click starts one.
 (function () {
   var start = document.getElementById('cpppStart');

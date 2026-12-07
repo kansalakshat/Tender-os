@@ -152,6 +152,64 @@ class Company(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class CompanyDocument(Base):
+    """A file a company uploaded (GST, Udyam, turnover certificate, work order...)
+    and the facts read out of it. The file itself lives privately in Cloudflare R2
+    under `storage_key`; only these facts live here. See CONTRACT.md.
+
+    The cascade removes rows with their company, but not the R2 objects: any path
+    that deletes a company must delete its objects first.
+    """
+
+    __tablename__ = "company_documents"
+    __table_args__ = (
+        Index("ix_company_documents_company", "company_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    # gst|udyam|pan|iso|turnover|work_order|other
+    doc_type: Mapped[str] = mapped_column(Text, nullable=False)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)  # display only
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Extracted, then confirmed by the user. Keys per doc_type: CONTRACT.md.
+    fields: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False,
+                                            server_default="false")
+    issued_on: Mapped[date | None] = mapped_column(Date)
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class BidResult(Base):
+    """One finished GeM bid: who bid, at what price, who won. The one exception to
+    "only active tenders": kept apart from `tenders`, only result fields, and only
+    the last 6 months (purged by `tenders fetch-results`). See CONTRACT.md."""
+
+    __tablename__ = "bid_results"
+    __table_args__ = (
+        Index("ix_bid_results_end", "bid_end_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bid_number: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    item: Mapped[str] = mapped_column(Text, nullable=False)
+    buyer: Mapped[str | None] = mapped_column(Text)
+    department: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    bid_end_date: Mapped[date | None] = mapped_column(Date)
+    awarded_on: Mapped[date | None] = mapped_column(Date)
+    award_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    # [{"rank": "L1", "seller": "ABC Pvt Ltd", "price": 12345.0}, ...], cheapest
+    # first, at most 10. Business names and prices only, never contact details.
+    bidders: Mapped[list] = mapped_column(JSONType, default=list, server_default="[]")
+    result_url: Mapped[str] = mapped_column(Text, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class User(Base):
     """A login. Deliberately thin -- the profile lives on Company.
 

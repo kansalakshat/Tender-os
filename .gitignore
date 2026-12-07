@@ -65,3 +65,6 @@ probe_results*.json
 .cache/
 
 CLAUDE.md
+
+# /team worker task files, one per worktree
+.team-task.md

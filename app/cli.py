@@ -299,6 +299,17 @@ def main(argv=None) -> int:
                          help="skip the confirmation prompt (for cron)")
     p_purge.set_defaults(func=cmd_purge)
 
+    from .connectors.gem_results import cmd_fetch_results
+    p_res = sub.add_parser(
+        "fetch-results", help="GeM bid results (L1-L3, award) into bid_results"
+    )
+    p_res.add_argument("--months", type=int, default=6,
+                       help="how far back to read; older rows are purged")
+    p_res.add_argument("--max-pages", type=int, default=None)
+    p_res.add_argument("--dry-run", action="store_true",
+                       help="fetch and count, write nothing")
+    p_res.set_defaults(func=cmd_fetch_results)
+
     args = parser.parse_args(argv)
     return args.func(args)
 
