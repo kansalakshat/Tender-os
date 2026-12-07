@@ -136,7 +136,7 @@ def test_verdict_levels_and_missing_documents():
     rich = N(annual_turnover=5_000_000, years_in_business=6, registrations=[])
     docs = [N(doc_type="turnover", confirmed=True), N(doc_type="work_order", confirmed=False)]
     code, items, missing = verdict(t, rich, docs)
-    assert code == "check" and missing == ["Experience Criteria", "OEM Authorization Certificate"]
+    assert code == "check" and missing == ["Experience Criteria"]
     assert not any(i.label == "Documents to have ready" for i in items)
     assert any("3 years" in i.detail and "3.0" not in i.detail for i in items)
     t2 = N(title="Supply of pens", estimated_value=None, raw_payload={"min_turnover": 1_000_000})
@@ -145,3 +145,36 @@ def test_verdict_levels_and_missing_documents():
     assert verdict(t2, poor, [])[0] == "not_eligible"
     assert verdict(t2, None, [])[0] == "check"
     assert verdict(N(title="x", estimated_value=None, raw_payload={}), rich, [])[0] == "check"
+
+
+def test_unmapped_documents_are_not_missing_and_mse_relaxation():
+    from types import SimpleNamespace as N
+    from app.eligibility import verdict
+    raw = {"min_turnover": 1_000_000,
+           "required_documents": ["Certificate (Requested in ATC)", "Additional Doc 1"]}
+    t = N(title="Pens", estimated_value=None, raw_payload=raw)
+    poor = N(annual_turnover=500_000, years_in_business=5, registrations=[])
+    rich = N(annual_turnover=5_000_000, years_in_business=5, registrations=[])
+    code, items, missing = verdict(t, rich, [])
+    assert code == "eligible" and missing == []
+    assert any(i.label == "Also asked for" and "Additional Doc 1" in i.detail for i in items)
+    assert verdict(t, poor, [])[0] == "not_eligible"
+    mse = N(annual_turnover=500_000, years_in_business=5, registrations=["mse"])
+    assert verdict(t, mse, [])[0] == "not_eligible"
+    t.raw_payload = {**raw, "mse_relaxation": "Yes"}
+    code, items, _ = verdict(t, mse, [])
+    assert code == "check" and any("relaxes turnover" in i.detail for i in items)
+    assert verdict(t, poor, [])[0] == "not_eligible"
+
+
+def test_badge_matches_page_verdict_with_emd(db):
+    from types import SimpleNamespace as N
+    from app.eligibility import badges, verdict
+    from app.models import Source, Tender
+    src = Source(name="GeM", base_url="https://x"); db.add(src); db.flush()
+    raw = {"min_turnover": 1_000_000, "emd_amount": 50_000}
+    db.add(Tender(id=1, source_id=src.id, external_ref="a", source_url="u", title="Pens",
+                  status="open", raw_payload=raw)); db.commit()
+    co = N(annual_turnover=5_000_000, years_in_business=5, registrations=[])
+    page = verdict(N(title="Pens", estimated_value=None, raw_payload=raw), co, [])[0]
+    assert page == "check" and badges(db, co, [1], []) == {1: "check"}

@@ -13,10 +13,10 @@ import re
 import secrets
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -180,9 +180,8 @@ def _filename(raw: str) -> str:
     return name.strip()[:200]
 
 
-def recompute(db: Session, company: Company) -> None:
-    """Company figures the confirmed documents state, written onto the company.
-    A figure the documents do not give stays as the user typed it."""
+def _derived(db: Session, company: Company) -> tuple[Decimal | None, Decimal | None, bool]:
+    """(annual turnover, largest similar work, is MSE) from the confirmed documents."""
     rows = db.execute(
         select(CompanyDocument.doc_type, CompanyDocument.fields)
         .where(CompanyDocument.company_id == company.id,
@@ -199,11 +198,27 @@ def recompute(db: Session, company: Company) -> None:
             works.append(float(f["value"]))
         elif doc_type == "udyam" and f.get("enterprise_type") in ("micro", "small"):
             mse = True
-    if years:
-        latest = [years[y] for y in sorted(years, reverse=True)[:3]]
-        company.annual_turnover = Decimal(str(round(sum(latest) / len(latest), 2)))
-    if works:
-        company.largest_similar_work = Decimal(str(max(works)))
+    latest = [years[y] for y in sorted(years, reverse=True)[:3]]
+    return (Decimal(str(round(sum(latest) / len(latest), 2))) if latest else None,
+            Decimal(str(max(works))) if works else None, mse)
+
+
+def recompute(db: Session, company: Company, before=None) -> None:
+    """Company figures the confirmed documents state, written onto the company.
+    A figure the documents do not give stays as the user typed it, except after a
+    delete: `before` is what the documents gave beforehand, and a figure that
+    still equals it with nothing left to support it is cleared. "mse" is never
+    removed automatically."""
+    turnover, work, mse = _derived(db, company)
+    old_t, old_w, _ = before or (None, None, False)
+    if turnover is not None:
+        company.annual_turnover = turnover
+    elif old_t is not None and company.annual_turnover == old_t:
+        company.annual_turnover = None
+    if work is not None:
+        company.largest_similar_work = work
+    elif old_w is not None and company.largest_similar_work == old_w:
+        company.largest_similar_work = None
     regs = list(company.registrations or [])
     if mse and "mse" not in regs:
         company.registrations = regs + ["mse"]
@@ -273,7 +288,7 @@ def _store(db: Session, company: Company, doc_type: str, name: str,
 @router.post("/profile/documents", status_code=201)
 async def upload(request: Request, db: Session = Depends(get_db),
                  user: User | None = Depends(current_user)):
-    company = _company(db, user)
+    company = await run_in_threadpool(_company, db, user)
     doc_type = request.headers.get("x-doc-type", "")
     if doc_type not in DOC_TYPES:
         raise HTTPException(400, "Choose what kind of document this is.")
@@ -297,12 +312,12 @@ async def upload(request: Request, db: Session = Depends(get_db),
 
 
 @router.post("/profile/documents/{doc_id}")
-async def confirm(doc_id: int, request: Request, db: Session = Depends(get_db),
-                  user: User | None = Depends(current_user)):
+def confirm(doc_id: int, payload: Any = Body(None), db: Session = Depends(get_db),
+            user: User | None = Depends(current_user)):
     company = _company(db, user)
     doc = _own_doc(db, user, doc_id)
     try:
-        body = ConfirmIn.model_validate(await request.json())
+        body = ConfirmIn.model_validate(payload)
         fields = _clean_fields(doc.doc_type, body.fields)
     except (ValidationError, ValueError, TypeError):
         raise HTTPException(422, "Some of those details look wrong. Please check them.") from None
@@ -334,12 +349,13 @@ def delete(doc_id: int, db: Session = Depends(get_db),
            user: User | None = Depends(current_user)):
     company = _company(db, user)
     doc = _own_doc(db, user, doc_id)
+    before = _derived(db, company)
     try:
         r2.delete(doc.storage_key)      # first: a failure keeps the row, so a retry works
     except r2.R2Error:
         raise HTTPException(502, "We could not delete the file. Please try again.") from None
     db.delete(doc)
     db.flush()
-    recompute(db, company)
+    recompute(db, company, before)
     db.commit()
     return RedirectResponse("/profile/documents", status_code=303)
