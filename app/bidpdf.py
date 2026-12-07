@@ -132,12 +132,9 @@ def _turnover(value: str | None) -> float | None:
     m = re.search(r"([\d,]+(?:\.\d+)?)\s*(crores?|cr\b|lakhs?|lacs?)?", value, re.I)
     if not m:
         return None
-    try:
-        n = float(m.group(1).replace(",", ""))
-    except ValueError:
-        return None
-    unit = (m.group(2) or "").lower()
-    return n * (1e7 if unit.startswith("cr") else 1e5 if unit.startswith(("lakh", "lac")) else 1)
+    from .extract import rupees
+
+    return rupees(m.group(1), m.group(2))
 
 
 def eligibility_terms(flat: str) -> dict:

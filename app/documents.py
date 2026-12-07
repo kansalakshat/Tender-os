@@ -19,7 +19,7 @@ from urllib.parse import quote, unquote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -45,7 +45,7 @@ DOC_TYPES = {
     "other": "Other document",
 }
 # The ones the page asks for; "other" is never "missing".
-CHECKLIST = ("gst", "udyam", "pan", "turnover", "work_order", "iso")
+CHECKLIST = tuple(t for t in DOC_TYPES if t != "other")
 
 # Editable fields per type for the confirm form: (key, label, html input type).
 FIELD_SPECS = {
@@ -77,45 +77,28 @@ class _Fields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def _upper(v):
-    return v.strip().upper() if isinstance(v, str) else v
+Gstin = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True,
+                                         pattern=r"^[0-9A-Z]{15}$")]
+Pan = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True,
+                                       pattern=r"^[A-Z]{5}\d{4}[A-Z]$")]
+Udyam = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True,
+                                         pattern=r"^UDYAM-[A-Z]{2}-\d{2}-\d{7}$")]
+Rupees = Annotated[float, Field(ge=0, le=1e13)]
+FinancialYear = Annotated[str, StringConstraints(strip_whitespace=True,
+                                                 pattern=r"^\d{4}-\d{2}$")]
 
 
 class GstFields(_Fields):
-    gstin: str | None = None
-
-    @field_validator("gstin", mode="before")
-    @classmethod
-    def _check(cls, v):
-        v = _upper(v)
-        if v and not re.fullmatch(r"[0-9A-Z]{15}", v):
-            raise ValueError("GSTIN is 15 letters and digits")
-        return v
+    gstin: Gstin | None = None
 
 
 class PanFields(_Fields):
-    pan: str | None = None
-
-    @field_validator("pan", mode="before")
-    @classmethod
-    def _check(cls, v):
-        v = _upper(v)
-        if v and not re.fullmatch(r"[A-Z]{5}\d{4}[A-Z]", v):
-            raise ValueError("PAN looks like ABCDE1234F")
-        return v
+    pan: Pan | None = None
 
 
 class UdyamFields(_Fields):
-    udyam_number: str | None = None
+    udyam_number: Udyam | None = None
     enterprise_type: Literal["micro", "small", "medium"] | None = None
-
-    @field_validator("udyam_number", mode="before")
-    @classmethod
-    def _check(cls, v):
-        v = _upper(v)
-        if v and not re.fullmatch(r"UDYAM-[A-Z]{2}-\d{2}-\d{7}", v):
-            raise ValueError("Udyam number looks like UDYAM-XX-00-0000000")
-        return v
 
 
 class IsoFields(_Fields):
@@ -124,36 +107,15 @@ class IsoFields(_Fields):
 
 
 class TurnoverFields(_Fields):
-    financial_year: str | None = None
-    amount: float | None = None
-
-    @field_validator("financial_year")
-    @classmethod
-    def _fy(cls, v):
-        if v and not re.fullmatch(r"\d{4}-\d{2}", v.strip()):
-            raise ValueError("financial year looks like 2023-24")
-        return v.strip() if v else v
-
-    @field_validator("amount")
-    @classmethod
-    def _amount(cls, v):
-        if v is not None and not 0 <= v <= 1e13:
-            raise ValueError("amount is out of range")
-        return v
+    financial_year: FinancialYear | None = None
+    amount: Rupees | None = None
 
 
 class WorkOrderFields(_Fields):
     buyer: Text | None = None
     work: Text | None = None
-    value: float | None = None
+    value: Rupees | None = None
     completed_on: date | None = None
-
-    @field_validator("value")
-    @classmethod
-    def _value(cls, v):
-        if v is not None and not 0 <= v <= 1e13:
-            raise ValueError("value is out of range")
-        return v
 
 
 class OtherFields(_Fields):

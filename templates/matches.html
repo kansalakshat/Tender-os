@@ -73,7 +73,7 @@
     <b class="mxscore {{ 'hi' if score >= 70 else 'mid' if score >= 40 else 'lo' }}">{{ score }}%</b>
     <div class=mxt><a href="/t/{{ t.id }}">{{ t.title }}</a>
      <span>{{ t.organization or 'Unnamed buyer' }}{% if where[0] %} &middot; {{ [where[1], where[0]]|select|join(', ') }}{% endif %}</span>
-     <span class="vbadge {{ verdict }}">{{ {'eligible': 'Eligible', 'not_eligible': 'Not eligible'}.get(verdict, 'Check') }}</span>
+     <span class="vbadge {{ verdict }}">{{ verdict_label(verdict) }}</span>
      {%- if reasons or check %}<small>{{ (reasons + (['check eligibility'] if check else []))|join(' · ') }}</small>{% endif %}</div>
     <a class=mxwa href="/t/{{ t.id }}" data-share="{{ t.id }}" data-title="{{ t.title }}" aria-label="Share on WhatsApp">{{ icon('share') }}</a>
     <a class="hbtn ghost sm" href="/t/{{ t.id }}">View Tender{{ icon('arrow-right') }}</a>

@@ -210,8 +210,8 @@ _LABELS = {"eligible": "Eligible", "check": "Check", "not_eligible": "Not eligib
 
 
 def _doc_type_for(label: str) -> str | None:
-    text = " " + " ".join(re.findall(r"[a-z]+", label.lower())) + " "
-    return next((t for w, t in _DOC_WORDS if f" {w} " in text or w in ("turnover", "experience") and w in text), None)
+    return next((t for w, t in _DOC_WORDS
+                 if re.search(rf"\b{w}" + ("\b" if len(w) <= 4 else ""), label, re.I)), None)
 
 
 def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
