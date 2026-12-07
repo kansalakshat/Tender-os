@@ -1,3 +1,4 @@
+from pathlib import Path
 from datetime import date, timedelta
 
 import pytest
@@ -235,13 +236,21 @@ def test_request_body_cannot_claim_ownership(client):
 
 # ---- the questions are asked once, at signup ----
 
-def test_signup_page_asks_the_questionnaire_too(client):
-    """The whole point: account details and company details on one page."""
+def test_signup_page_makes_the_account_then_asks_the_questionnaire(client):
+    """/signup asks only for the account (email and password); the questions
+    about the company are asked once, straight after, on /profile."""
     html = client.get("/signup").text
-    assert "name=email" in html and "name=password" in html
-    assert "type=checkbox name=sectors" in html
-    # Contact email is not asked twice -- the sign-in address is reused.
-    assert "name=contact_email" not in html
+    assert "name=email" in html and "name=password" in html and "minlength=10" in html
+    assert "type=checkbox name=sectors" not in html
+    js = (Path(__file__).parent.parent / "static" / "js" / "signup.js").read_text(encoding="utf-8")
+    assert "fetch('/auth/signup'" in js and "location.assign('/profile')" in js
+    # a new account without a profile is sent to finish it, where every question is
+    client.post("/auth/signup", json=CREDS)
+    r = client.get("/profile")
+    assert "Finish your profile" in r.text and "type=checkbox name=sectors" in r.text
+    # Contact email is not typed twice: profile.js fills in the sign-in address
+    pjs = (Path(__file__).parent.parent / "static" / "js" / "profile.js").read_text(encoding="utf-8")
+    assert "f.contact_email.value = d.user.email;" in pjs
 
 
 def test_returning_user_lands_on_matches_not_the_form(client):

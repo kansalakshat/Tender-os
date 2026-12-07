@@ -41,9 +41,10 @@ def test_the_bar_counts_the_same_answers_as_the_server():
     assert parts.count("() =>") == len(PROFILE_PARTS) == 11
 
 
-def test_signup_still_asks_everything_on_one_page(client):
+def test_signup_is_only_the_account(client):
+    """The steps live on /profile; /signup has no questionnaire and no steps."""
     html = client.get("/signup").text
-    assert 'name=registrations' in html and "data-step-link" not in html
+    assert 'name=registrations' not in html and "data-step-link" not in html
 
 
 def test_review_lists_every_answer_and_steps_check_the_browser_rules():

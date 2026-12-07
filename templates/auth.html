@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{#- One page for both doors in: /login (mode "signin") and /signup (mode
+    "create"). The tabs are plain links between the two addresses, so the page
+    works without JavaScript. Signing in is login.js (unchanged); creating an
+    account is signup.js, which makes the account and then opens /profile for
+    the questions about the company. The site header and footer are hidden here
+    (html.authpage): the left panel carries the logo back home. #}
+{% block htmlattrs %} class=authpage{% endblock %}
+{% block body %}
+{%- set create = mode == "create" -%}
+<div class=ap>
+
+<section class=apside aria-label="Why Tenderleo">
+ <a class=apbrand href="/"><span class=apmark aria-hidden=true><svg viewBox="0 0 20 20"><path d="M4 5h12M4 10h9M4 15h5"/></svg></span><span>Tender<span>leo</span></span></a>
+ <div>
+  <h2 class=aph>Tell us your work once. <span>Get matching tenders every morning.</span></h2>
+  <p class=aplede>GeM, CPPP and state portals, read for you and ranked against what your company can actually bid on.</p>
+ </div>
+ <div class=apart aria-hidden=true>
+  <div class=approfile>
+   <b>Your company</b>
+   {%- for k, v in (("What you do", "Security and housekeeping"), ("Where you work", "Madhya Pradesh"),
+       ("Contract size", "₹10 L to ₹50 L"), ("Registrations", "GST and Udyam (MSE)"), ("One past job", "Guards, KV Jabalpur, ₹18 L")) %}
+   <div><span><i>{{ k }}</i>{{ v }}</span>{{ icon('check') }}</div>{% endfor %}
+  </div>
+  <svg class=aparrow viewBox="0 0 70 60"><path d="M4 8c22 2 40 14 52 40M44 44l12 6 2-13"/></svg>
+  <div class=apmatches>
+   <p class=apmtop><span><i></i>Tenderleo matches</span><span>Today, 8:00 am</span></p>
+   <b>3 new tenders for your company</b>
+   {%- for fit, checks, t, b in (("Strong fit", "8 of 9 checks passed", "Security guards and sweepers, KV Samnapur Nainpur", "Kendriya Vidyalaya Sangathan · ₹19.5 L"),
+       ("Good fit", "7 of 9 checks passed", "Housekeeping manpower, 2 years, SBI SBFI Indore", "State Bank of India · ₹1.06 Cr"),
+       ("Good fit", "6 of 8 checks passed", "Security and housekeeping, KV Morena", "Kendriya Vidyalaya Sangathan · ₹20 L")) %}
+   <div class="apm{% if loop.first %} strong{% endif %}"><p><span>{{ fit }}</span> · {{ checks }}</p><b>{{ t }}</b><p>{{ b }}</p></div>{% endfor %}
+   <p class=apex>Example</p>
+  </div>
+ </div>
+ <ul class=apticks>
+  <li>{{ icon('check') }}Free to start, no card</li>
+  <li>{{ icon('check') }}Only official portals</li>
+  <li>{{ icon('check') }}Your data is never shared</li>
+ </ul>
+</section>
+
+<section class=apmain aria-label="Your account"><div class=apbox>
+ <nav class=aptabs aria-label="Sign in or create account">
+  <a href="/login"{% if not create %} aria-current=page{% endif %}>Sign in</a>
+  <a href="/signup"{% if create %} aria-current=page{% endif %}>Create account</a>
+ </nav>
+ {%- if create %}
+ <h1>Create your free account</h1>
+ <p class=apsub>No card needed. Already have one? <a href="/login">Sign in</a> with the same email.</p>
+ {%- else %}
+ <h1>Welcome back</h1>
+ <p class=apsub>Sign in to see today's ranked tenders. Your answers are already saved.</p>
+ {%- endif %}
+
+ {% if google_configured %}<a class="btn ghost authgoogle" href="/auth/google">{{ icon('google-logo') }}Continue with Google</a>
+ <p class=author><span>or with email</span></p>{% endif %}
+
+ <form id=f>
+  <label class=af><span>Email address</span>
+   <input name=email type=email required autocomplete=username spellcheck=false placeholder="you@company.com"></label>
+  <label class=af for=pw><span>Password</span></label>
+  <div class=pwbox>
+   {%- if create %}
+   <input id=pw name=password type=password required minlength=10 autocomplete=new-password placeholder="Choose a password" aria-describedby=pwhint>
+   {%- else %}
+   <input id=pw name=password type=password required autocomplete=current-password placeholder="Your password">
+   {%- endif %}
+   <button class=pwshow type=button data-pw aria-label="Show password" aria-pressed=false>{{ icon('eye') }}{{ icon('eye-slash') }}</button>
+  </div>
+  {%- if create %}<p class=aphint id=pwhint>At least 10 characters. Stored as a salted hash, never in plain text.</p>{% endif %}
+  <button class=authgo type=submit>{{ "Create free account" if create else "Sign in" }}</button>
+ </form>
+ <pre id=err role=alert></pre>
+
+ {%- if create %}
+ <div class=apnote>
+  <p>Next, a 2-minute question set about your work (what you do, where, contract size). That is how we rank tenders for you.</p>
+  <p>We never ask for Aadhaar. Your answers are used only to rank tenders for you, are never shared, and you can edit them any time.</p>
+ </div>
+ {%- else %}
+ <div class=apnew>
+  <p>New to Tenderleo?</p>
+  <a class="btn ghost" href="/signup">Create new account</a>
+ </div>
+ {%- endif %}
+</div></section>
+
+</div>
+<script defer src="{{ asset('js/login.js' if not create else 'js/signup.js') }}"></script>
+{% endblock %}

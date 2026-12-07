@@ -691,13 +691,17 @@ def _questionnaire(db: Session) -> dict:
 
 
 @router.get("/signup", response_class=HTMLResponse)
-def signup_page(db: Session = Depends(get_db)) -> str:
-    return render("signup.html", title="Create account", **_questionnaire(db))
+def signup_page() -> str:
+    """The account only: email and password (or Google). The questions about the
+    company are asked once, straight after, on /profile ("Finish your profile")."""
+    return render("auth.html", title="Create account", mode="create",
+                  google_configured=oauth.configured())
 
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page() -> str:
-    return render("login.html", title="Sign in", google_configured=oauth.configured())
+    return render("auth.html", title="Sign in", mode="signin",
+                  google_configured=oauth.configured())
 
 
 @router.get("/profile", response_class=HTMLResponse)
