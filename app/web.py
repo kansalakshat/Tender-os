@@ -806,7 +806,7 @@ def _why_matched(shown) -> list[tuple[str, int]]:
     """(what matched, how many of the listed tenders it matched), commonest
     first, from the reasons the scorer gave each one."""
     seen: dict[str, int] = {}
-    for _t, _s, reasons, _c in shown:
+    for _t, _s, reasons, *_rest in shown:
         kinds = {r.split(":", 1)[0] for r in reasons if ":" in r}
         for k in kinds & WHY_LABELS.keys():
             seen[k] = seen.get(k, 0) + 1
