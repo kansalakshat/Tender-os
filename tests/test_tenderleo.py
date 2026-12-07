@@ -72,38 +72,34 @@ def test_new_pages_render_without_em_dashes(client, path):
 
 
 def test_home_has_the_new_sections(client):
-    """The hero, then India by state, the portals and the buyers, in that
-    order; How Tenderleo works moved to the About page."""
+    """The new landing: hero, the problem and our answer, what we do, how it
+    works, India by state, by work, who it is for, the data, about and FAQ, in
+    that order. Its figures are counted, not typed in."""
     html = client.get("/").text
-    for text in ("Stop searching for tenders", "Why Choose Tenderleo?",
-                 "Tenders Tracked", "Closing This Week", "Buyers Listed", "Official Portals"):
+    for text in ("checked for your company.", "Great opportunities shouldn&rsquo;t be lost in a PDF.",
+                 "We do the reading.", "From thousands of tenders to the right ones",
+                 "Explore tenders by state.", "Find tenders by the work you do.",
+                 "Only official government portals.", "Questions people ask,"):
         assert text in html, text
-    sections = re.findall(r'<section class="sec \w+" id=(\w+)', html)
-    assert sections == ["states", "portals", "buyers"]
-    assert "Closing soonest" not in html
+    sections = re.findall(r'<section class="?lpsec\b[^>]*? id=(\w+)', html)
+    assert sections == ["problem", "what", "how", "states", "work", "who", "data", "about", "faq"]
+    # the open count in the top bar is the corpus's own (4 open tenders here)
+    bar = html[html.index("class=lpbar"):html.index("<header")]
+    open_now = client.get("/tenders").json()["total"]
+    assert f"<b>{open_now}</b> open tenders" in bar
     assert 'id=how' in client.get("/about").text
 
 
-def test_home_counts_states_portals_and_buyers(client):
-    """Every number on the three sections is counted, and every row links to
-    exactly those tenders."""
+def test_home_map_counts_and_links_every_state(client):
+    """The map is the same markup as before: every state a link to its
+    tenders, counted by the same rule as Browse (stored tender states)."""
     html = client.get("/").text
-    states = html[html.index("id=states"):html.index("id=portals")]
+    states = html[html.index("id=states"):html.index("id=work")]
     # counted by the same rule as Browse: one by name, one from its own portal
     assert 'href="/browse?state=Rajasthan" data-state="Rajasthan">' in states
     assert "<span>Rajasthan</span><b>2</b>" in states
     assert len(refs(client, state="Rajasthan")) == 2
     assert "data-counts=" in states
-    # portals busiest first, each with who runs it and its open count
-    portals = html[html.index("id=portals"):html.index("id=buyers")]
-    assert portals.index("<b>CPPP</b>") < portals.index("<b>Rajasthan eProcurement</b>")
-    assert "Central Government" in portals and "Rajasthan Government" in portals
-    assert "<em>Active</em><small>3 open tenders</small>" in portals
-    # buyers: a list, the first one in the profile panel, eight weekly bars
-    buyers = html[html.index("id=buyers"):]
-    assert 'data-buyer="0"' in buyers and 'id=bxname>' in buyers
-    assert buyers.count('title="') >= 8 and "/buyer?name=" in buyers
-
 
 
 def test_tender_page(client):

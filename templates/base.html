@@ -11,6 +11,7 @@
 <link rel=stylesheet href="{{ asset('css/site.css') }}">
 <link rel=preload href="/static/fonts/Inter.woff2" as=font type=font/woff2 crossorigin>
 <a class=skip href="#main">Skip to content</a>
+{% block topbar %}{% endblock %}
 <header class=top><div class=wrap>
  <a class=brand href="/">
   <svg class=mark viewBox="0 0 32 32" aria-hidden=true focusable=false>
@@ -20,8 +21,8 @@
    <rect class=fg2 x="7" y="20" width="6" height="3"/>
   </svg>
   <b>Tender<span>leo</span></b></a>
- <nav aria-label="Main"><a href="/">Home</a><a href="/browse">Browse</a>
- <a href="/matches">Matches</a><a href="/dashboard">Dashboard</a><a href="/about">About</a></nav>
+ {% block nav %}<nav aria-label="Main"><a href="/">Home</a><a href="/browse">Browse</a>
+ <a href="/matches">Matches</a><a href="/dashboard">Dashboard</a><a href="/about">About</a></nav>{% endblock %}
  <button class=themebtn type=button data-action=theme aria-label="Switch theme" title="Switch theme">
   <svg class="i sun" viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2 aria-hidden=true><circle cx=12 cy=12 r=4.5 /><path stroke-linecap=round d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
   <svg class="i moon" viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2 aria-hidden=true><path stroke-linecap=round stroke-linejoin=round d="M20.5 14.3A8.5 8.5 0 019.7 3.5a8.5 8.5 0 1010.8 10.8z"/></svg>

@@ -1,164 +1,350 @@
 {% extends "base.html" %}
-{% from "_macros.html" import logo %}
-{#- The landing page: the hero with its figures and four reasons, then India by
-    state, the portals and the buyers, each in its own panel. Every number is
-    counted from the live corpus, not typed in. #}
-{%- macro ago(d) -%}
-{%- if not d %}not stated{% else %}{% set n = (today - d).days %}
-{%- if n <= 0 %}today{% elif n == 1 %}1 day ago{% else %}{{ n }} days ago{% endif %}{% endif -%}
-{%- endmacro %}
+{#- The signed-out landing page. Signed-in visitors never see it (web.home sends
+    them to their own home or to /profile), so every link into the product is
+    marked data-gate: static/js/landing.js asks for a free account first and
+    then returns the visitor to where they were going. Without JavaScript the
+    links simply work. Every number is counted from the live corpus; the tender
+    cards are labelled examples. The page's style policy allows no inline style
+    attributes, so all styling is in site.css under .lp. #}
 
-{% block hero %}<section class=hx><div class=wrap><div class="xpanel hxpanel">
-<div class=hxtop>
- <div class=hxcopy>
-  <h1>Stop searching for tenders. Start finding <span>opportunities.</span></h1>
-  <p class=hxlede>AI-powered platform to discover government tenders across India, analyse
-  them and grow your business.</p>
-  <p class=hxctas><a class="hbtn" href="/browse">Find Tenders{{ icon('arrow-right') }}</a>
-  {%- if demo_video %}
-  <a class="hbtn ghost" href="{{ demo_video }}" target=_blank rel="noopener noreferrer">{{ icon('play-circle') }}Watch Demo</a>
-  {%- else %}
-  <a class="hbtn ghost" href="{{ demo }}" target=_blank rel="noopener noreferrer">{{ icon('calendar') }}Book a Demo</a>
-  {%- endif %}</p>
- </div>
- <div class=hxart>
-  {{ india_svg() }}
-  <p class="hxbadge one">{{ icon('file-text') }}<span><b>{{ n_open|kfmt }}</b>Tenders</span></p>
-  {%- if state_counts %}
-  <p class="hxbadge two">{{ icon('bank') }}<span><b>{{ state_counts|length }}</b>States</span></p>
-  {%- endif %}
- </div>
-</div>
-<dl class=hxstats>
- <div><dt>{{ icon('file-text') }}<span>Tenders Tracked</span></dt><dd>{{ n_open|num }}</dd></div>
- <div><dt>{{ icon('calendar') }}<span>Closing This Week</span></dt><dd>{{ n_soon|num }}</dd></div>
- <div><dt>{{ icon('buildings') }}<span>Buyers Listed</span></dt><dd>{{ n_buyers|num }}</dd></div>
- <div><dt>{{ icon('bank') }}<span>Official Portals</span></dt><dd>{{ n_sources }}</dd></div>
-</dl>
-<h2 class=hxwhy>Why Choose Tenderleo?</h2>
-<ul class=hxfeat>
- <li>{{ icon('magnifying-glass') }}<b>AI-Powered Search</b><span>Find the right tenders with smart AI.</span></li>
- <li>{{ icon('shield-check') }}<b>Trusted &amp; Verified</b><span>Get accurate data from official sources.</span></li>
- <li>{{ icon('lightning') }}<b>Real-Time Updates</b><span>Never miss an opportunity.</span></li>
- <li>{{ icon('chart-bar') }}<b>Powerful Analytics</b><span>Make data-driven decisions.</span></li>
-</ul>
-</div></div></section>{% endblock %}
+{% block topbar %}<div class=lpbar><div class=wrap>
+ <p><span class=lplive>Live</span><b>{{ n_open|num }}</b> open tenders from GeM, CPPP and state portals
+ &middot; <b>{{ n_soon|num }}</b> closing this week</p>
+ <a data-gate href="/browse">Search them free{{ icon('arrow-right') }}</a>
+ <a class=lpcall href="tel:+918964909090">WhatsApp / Call +91 89649 09090</a>
+</div></div>{% endblock %}
+
+{% block nav %}<nav aria-label="Main"><a href="#what">What we do</a><a href="#how">How it works</a>
+ <a href="#states">By state</a><a href="/about">About</a><a href="#faq">FAQ</a></nav>{% endblock %}
 
 {% block body %}
-{#- India by state. Pointing at a state on the map names it with its count in
-    a bubble over the map; the state and its row in "Top States" are links to
-    its tenders (static/js/indiamap.js). The picker opens a state's tenders. -#}
-{%- set top_states = state_counts|dictsort(by='value', reverse=true) -%}
-<section class="sec sx" id=states data-counts="{{ state_counts|tojson|forceescape }}"><div class=wrap><div class=xpanel>
-<div class=xhead>
- <div><h2>Explore Tenders by State</h2>
- <p>Discover government tenders across India</p></div>
- <form class=xpick action="/browse" method=get data-autogo>
-  {{ icon('funnel-simple') }}<label class=sr for=stpick>Pick a state</label>
-  <select id=stpick name=state><option value="">All States</option>
-  {%- if state_counts %}{% for s, n in state_counts|dictsort %}<option value="{{ s }}" data-n="{{ n }}">{{ s }} ({{ n|num }})</option>{% endfor %}
-  {%- else %}{% for s in states|sort %}<option value="{{ s }}">{{ s }}</option>{% endfor %}{% endif %}</select>
-  <noscript><button class="hbtn sm">Go</button></noscript>
+<div class=lp>
+
+{#- ---- Hero ---------------------------------------------------------------- #}
+<section class=lphero><div class=wrap>
+ <p class=lppill>Complete tender solutions, from search to submission</p>
+ <h1>Every government tender in India, <span>checked for your company.</span></h1>
+ <p class=lplede><b>One search for GeM, CPPP and state portals.</b> Tenderleo reads each
+ notice and tells you, in plain words, whether you can bid.</p>
+ <form class=lpsearch action="/browse" method=get role=search data-gate>
+  <label class=sr for=lpq>Search tenders</label>
+  <input id=lpq name=q autocomplete=off placeholder="Try &ldquo;security services Indore&rdquo;">
+  <button class=btn>Search tenders</button>
  </form>
-</div>
-<div class=sxgrid>
- <div class=sxmap>
-  <figure class=mapbox>
-   {% include "_india_map.html" %}
-   <figcaption class=mapcredit>Boundaries: <a href="https://github.com/datameet/maps" target=_blank rel="noopener noreferrer">DataMeet India</a>
-    (<a href="https://creativecommons.org/licenses/by/4.0/" target=_blank rel="noopener noreferrer">CC BY 4.0</a>)</figcaption>
-  </figure>
-  {%- set first = top_states[0][0] if top_states else '' %}
-  <p class=sxtip id=sxtip{% if not first %} hidden{% endif %} data-state="{{ first }}">{{ icon('bank') }}<span><b>{{ first }}</b><i>{{ (top_states[0][1] if first else 0)|num }} Tenders</i></span></p>
-  <p class=sxgo><a class=hbtn id=sxgo href="/browse{{ '?state=' ~ first|urlquote if first else '' }}">View State Details{{ icon('arrow-right') }}</a></p>
- </div>
- {%- if top_states %}
- <div class=sxtop>
-  <h3>Top States {{ icon('dots-three') }}</h3>
-  <ol>{% for s, n in top_states[:5] %}<li><a href="/browse?state={{ s|urlquote }}" data-state="{{ s }}">{{ icon('user') }}<span>{{ s }}</span><b>{{ n|num }}</b></a></li>
-  {%- else %}<li class=muted>No open tenders yet.</li>{% endfor %}</ol>
- </div>
- {%- else %}
- {#- No counts on the page: a state picker in their place. Clicking a state on
-     the map fills the card with links into Browse; no database work. -#}
- <div class=sxside id=sxside>
-  <div class=sxcard aria-live=polite>
-   <p class=sxk>{{ icon('map-pin') }}<span id=sxname>Pick a state</span></p>
-   <p class=sxhint id=sxhint>Click any state on the map to see its tenders.</p>
-   <ul class=sxlinks id=sxlinks hidden>
-    <li><a id=sxall href="/browse">{{ icon('magnifying-glass') }}<span>All open tenders</span>{{ icon('arrow-right') }}</a></li>
-    <li><a id=sxweek href="/browse?closing=7">{{ icon('clock-countdown') }}<span>Closing in the next 7 days</span>{{ icon('arrow-right') }}</a></li>
-   </ul>
-   <p class=sxpop>Popular states</p>
-   <div class=sxchips>{% for s in ("Maharashtra", "Uttar Pradesh", "Madhya Pradesh", "Rajasthan", "Gujarat", "Karnataka") %}<a class=sxchip href="/browse?state={{ s|urlquote }}" data-state="{{ s }}">{{ s }}</a>{% endfor %}</div>
-  </div>
-  <div class=sxalert>{{ icon('sparkle') }}<div><b>Tenders matched to your business</b>
-   <span>Set your states and sectors once. See ranked matches every day.</span></div>
-   <a class=hbtn href="/signup">Get ranked matches</a></div>
- </div>
- {%- endif %}
-</div>
+ <p class=lpchips><span>Try</span>
+  {%- for label, href in (("Security services", "/browse?q=Security"), ("Road works", "/browse?q=Road"),
+      ("Solar", "/browse?q=Solar"), ("Housekeeping", "/browse?q=Housekeeping"),
+      ("Madhya Pradesh", "/browse?state=Madhya%20Pradesh")) %}
+  <a data-gate href="{{ href }}">{{ label }}</a>{% endfor %}</p>
+</div></section>
+
+{#- Portal page beside the same tender read by Tenderleo: an illustration. #}
+<section class=lpshow><div class=wrap><div class=lpshowin>
+ <figure class=lpportal>
+  <figcaption>On the government portal <span>gem.gov.in/&hellip;/GeM-Bidding-10188671.pdf</span></figcaption>
+  <dl>{% for k, v in (("Bid End Date/Time", "30-11-2026 14:00:00"), ("Bid Opening", "01-12-2026"),
+      ("Ministry", "Ministry Of Education"), ("Office", "KVS R O Jabalpur"), ("Contract Period", "1 Year(s)"),
+      ("Min. Avg. Turnover", "25 Lakh (s)"), ("Years of Past Experience", "3"), ("MSE Relaxation", "Yes | Complete"),
+      ("Estimated Bid Value", "1952971"), ("EMD Amount", "50000"), ("ePBG Percentage", "3.00"),
+      ("Evaluation", "Total value wise")) %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>
+  <p>&hellip; 14 pages, Hindi and English mixed</p>
+  <img class=lpseal src="{{ asset('img/tenderleo-seal.png') }}" alt="Tenderleo seal: A to Z tender support, India" width=104 height=104>
+ </figure>
+ <article class=lpread>
+  <p class=lpreadtop><span>{{ icon('sparkle') }}On Tenderleo, read for you</span><em>Example</em></p>
+  <h2>Security guards, sweepers and a Balvatika helper for 1 year</h2>
+  <p class=lpwhere>Kendriya Vidyalaya Samnapur Nainpur, Mandla &middot; GeM &middot; Madhya Pradesh</p>
+  <dl class=lpfacts><div><dt>Value</dt><dd>&#8377;19.53 L</dd></div><div><dt>EMD</dt><dd>&#8377;50,000</dd></div>
+   <div><dt>Closes</dt><dd>30 Nov, 2 PM</dd></div></dl>
+  <h3>Who can bid</h3>
+  <ul class=lpwho>
+   <li class=ok>{{ icon('check') }}Turnover &#8377;25 lakh, relaxed for MSE and startups</li>
+   <li class=ok>{{ icon('check') }}Registered office in Madhya Pradesh</li>
+   <li class=ask>{{ icon('warning-circle') }}3 years of Govt / PSU manpower work, check your papers</li>
+  </ul>
+  <p class=lpacts><a class=btn data-gate href="/browse">Ready to fill this tender</a>
+  <a class="btn ghost" data-gate href="/browse">Share on WhatsApp</a><a class="btn ghost" data-gate href="/browse">Save</a></p>
+ </article>
 </div></div></section>
 
-{#- The portals tenders are collected from, busiest first. Six show; the
-    button shows the rest, or opens Browse when there is no rest. -#}
-{% if portals %}<section class="sec px" id=portals><div class=wrap><div class=xpanel>
-<div class=xhead><div><h2>Government Procurement Portals</h2>
-<p>Access tenders from all major government portals</p></div></div>
-<ul class=pxgrid>{% for id, name, n in portals %}<li{% if loop.index > 6 %} class=more hidden{% endif %}>
- <a href="/browse?source_id={{ id }}">{{ portal_art(name) }}<b>{{ name }}</b>
- <span>{{ portal_note(name) }}</span><em>Active</em><small>{{ n|num }} open tender{{ '' if n == 1 else 's' }}</small></a></li>{% endfor %}</ul>
-<p class=xmore><a href="/browse"{% if portals|length > 6 %} data-showmore=pxgrid{% endif %}>View All Portals{{ icon('arrow-right') }}</a></p>
-</div></div></section>{% endif %}
+<section class=lpstats><div class=wrap>
+ <a data-gate href="/browse"><span>All open tenders<b>{{ n_open|num }}</b></span><i>See list{{ icon('arrow-right') }}</i></a>
+ <a data-gate href="/browse?closing=7"><span>Closing this week<b>{{ n_soon|num }}</b></span><i>See list{{ icon('arrow-right') }}</i></a>
+ <a data-gate href="/buyers"><span>Buyers listed<b>{{ n_buyers|num }}</b></span><i>See list{{ icon('arrow-right') }}</i></a>
+</div></section>
 
-{#- The busiest buyers. Choosing one in the list shows it in the profile
-    panel: its open tenders, its latest one and its tenders per week. -#}
-{% if buyer_cards %}
-{%- set ns = namespace(rows=[]) %}{% for b in buyer_cards %}{% set ns.rows = ns.rows + [{
-   'name': b.name, 'open': b.open|num, 'weeks': b.weeks, 'ago': ago(b.latest)|string}] %}{% endfor %}
-<section class="sec bx" id=buyers data-buyers="{{ ns.rows|tojson|forceescape }}"><div class=wrap><div class=xpanel>
-<div class=xhead><div><h2>Find Government Buyers</h2>
-<p>Explore departments and organisations</p></div></div>
-<div class=bxbar>
- <form class=bxsearch action="/buyers" method=get>
-  {{ icon('magnifying-glass') }}<label class=sr for=bq>Search buyers</label>
-  <input id=bq name=q autocomplete=off spellcheck=false placeholder="Search buyers...">
- </form>
- {#- Buyers with an open tender in that state (/buyers?state=). -#}
- <form class=xpick action="/buyers" method=get data-autogo>
-  {{ icon('funnel-simple') }}<label class=sr for=bpick>Buyers with tenders in a state</label>
-  <select id=bpick name=state><option value="">All States</option>
-  {%- if state_counts %}{% for s, n in state_counts|dictsort %}<option value="{{ s }}" data-n="{{ n }}">{{ s }} ({{ n|num }})</option>{% endfor %}
-  {%- else %}{% for s in states|sort %}<option value="{{ s }}">{{ s }}</option>{% endfor %}{% endif %}</select>
-  <noscript><button class="hbtn sm">Go</button></noscript>
- </form>
-</div>
-<div class=bxgrid>
- <ul class=bxlist>{% for b in buyer_cards %}
-  <li{% if loop.first %} class=on{% endif %} data-buyer="{{ loop.index0 }}">
-   {#- Choosing a buyer is a button (it shows the buyer in the panel);
-       "View Profile" stays a separate link to its page. -#}
-   <button type=button class=bxpick aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls=bxname>{{ logo(b.name) }}
-   <span class=bxtext><b>{{ b.name }}</b><span>Latest tender {{ ago(b.latest) }}</span><span>{{ b.open|num }} tender{{ '' if b.open == 1 else 's' }}</span></span></button>
-   <a class="hbtn ghost sm" href="/buyer?name={{ b.name|urlquote }}">View Profile{{ icon('arrow-right') }}</a></li>{% endfor %}</ul>
- {%- set b = buyer_cards[0] %}
- <div class=bxside aria-live=polite>
-  <div class=bxcard>
-   <h3>Buyer Profile</h3>
-   <div class=bxwho>{{ logo(b.name) }}<div><b id=bxname>{{ b.name }}</b>
-    <span>Open Tenders: <i id=bxopen>{{ b.open|num }}</i></span>
-    <span>Last Activity: <i id=bxlast>{{ ago(b.latest) }}</i></span></div></div>
-  </div>
-  <div class=bxcard>
-   <h3>Tender Activity</h3>
-   {#- Heights in tenths of the busiest week, as classes: the page's style
-       policy allows no inline style attributes. -#}
-   <ol class=bxbars id=bxbars aria-label="Tenders published per week, last 8 weeks">{% set top = b.weeks|max or 1 %}{% for n in b.weeks %}<li class="h{{ (10 * n / top)|round|int }}" title="{{ n }} tenders"><span class=sr>{{ n }}</span></li>{% endfor %}</ol>
-   <p class=bxnote>Tenders published per week, last 8 weeks &middot; <a id=bxgo href="/buyer?name={{ b.name|urlquote }}">See all</a></p>
+{#- ---- The problem, and our answer ----------------------------------------- #}
+<section class=lpsec id=problem><div class=wrap>
+ <div class=lphead><p class=lpstamp>Problem and answer &nbsp;|&nbsp; समस्या और समाधान</p>
+ <h2>Great opportunities shouldn&rsquo;t be lost in a PDF.</h2>
+ <p>Thousands of government tenders are published across India every day. Bidding should be
+ about what you can build, not how long you can search.</p></div>
+ <ul class=lppains>
+  {%- for pain, why, fix in (("Hours on many portals", "Every state and department posts on its own website, each with its own login and search.", "One search across every official portal."),
+      ("80-page PDFs", "Value, EMD, deadlines and eligibility are buried deep inside long tender documents.", "The key facts on one clear page."),
+      ("Missed deadlines", "The right tender is often found too late to prepare the paperwork in time.", "Matches ranked for you, closing dates tracked.")) %}
+  <li><div><p class=lpk>The problem</p><h3>{{ pain }}</h3><p>{{ why }}</p></div>
+  <p class=lpfix>{{ icon('check') }}{{ fix }}</p></li>{% endfor %}
+ </ul>
+ <div class=lpsyn>
+  <div class=lphead><p class=lpbadge>{{ icon('sparkle') }}One-click AI synopsis</p>
+  <h3>Long tender pages in. One simple synopsis out.</h3>
+  <p>Click once and Tenderleo turns pages of portal tables, codes and fine print into a clear
+  synopsis: the money, the dates, who can bid, and a verdict.</p></div>
+  <div class=lpsynrow>
+   <figure class=lpbefore>
+    <figcaption><span>Before &middot; on the portal</span><span>Tender 2026_UAD_546561_1</span></figcaption>
+    <div class=lpframe><img src="{{ asset('img/portal-mp.jpg') }}" alt="Tender details page on the MP Tenders portal for tender 2026_UAD_546561_1, with many tables" width=796 height=788 loading=lazy>
+    <p class=lptag>+ covers, fees, bank lists, documents&hellip;</p></div>
+   </figure>
+   <div class=lparrow>
+    <svg viewBox="0 0 64 28" aria-hidden=true focusable=false><path d="M2 14h54M44 3l14 11-14 11"/></svg>
+    <a class=btn data-gate href="/browse">{{ icon('sparkle') }}Make AI synopsis</a>
+    <span>One click</span>
+   </div>
+   <figure class=lpafter>
+    <figcaption><span>After &middot; on Tenderleo</span><span>same tender, one page</span></figcaption>
+    <div class="lpframe lpsynopsis">
+     <div class=lpsynhead><span class=lpmark aria-hidden=true><svg viewBox="0 0 20 20"><path d="M4 5h12M4 10h9M4 15h5"/></svg></span>
+      <div><p class=lpsynk>Tender synopsis &middot; MP Tenders &middot; Municipal Corporation Indore</p>
+      <p class=lpsyntitle>Cement Concrete Work on Hathipala Balai Mohalla, Ward No. 62, Zone No. 12</p>
+      <p class=lpsynsub>Jankarya Vibhaag-I, MC Indore (UAD) &middot; Tender ID 2026_UAD_546561_1 &middot; Ref. 99/EE/BILLS/26-27/G-01</p></div></div>
+     <dl class=lpsyntiles><div><dt>&#8377;7,700</dt><dd>EMD, fixed</dd></div><div><dt>&#8377;2,295</dt><dd>Fee &#8377;2,000 + &#8377;295</dd></div>
+      <div><dt>2 covers</dt><dd>Technical + price</dd></div><div><dt>Works</dt><dd>Open &middot; percentage</dd></div></dl>
+     <p class=lpsynh>Most important details at a glance</p>
+     <dl class=lpsyntable>{% for k, v in (("Buyer", "Municipal Corporation Indore, Directorate of Urban Administration (UAD)"),
+       ("EMD", "&#8377;7,700 fixed &middot; exemption not allowed"), ("Tender fee", "&#8377;2,000 + &#8377;295 processing (18% GST incl.) = &#8377;2,295"),
+       ("Payment", "Online: IndusInd Bank or NEFT / RTGS"), ("Cover 1", "Fee and EMD, all documents as per NIT, notarised affidavit and Annexure H (.pdf)"),
+       ("Cover 2", "Price bid (.xls), percentage rate"), ("Withdrawal", "Allowed")) %}<div><dt>{{ k }}</dt><dd>{{ v|safe }}</dd></div>{% endfor %}</dl>
+     <p class=lpverdict><b>Verdict:</b> a small civil (CC road) work for Indore contractors. EMD cannot be waived. Check the NIT for the contractor class and dates.</p>
+     <p class=lpsynchips>{% for c in ("EMD and fees", "Covers", "Documents", "Verdict") %}<span>{{ icon('check') }}{{ c }}</span>{% endfor %}</p>
+    </div>
+   </figure>
   </div>
  </div>
+</div></section>
+
+{#- ---- What we do: five features -------------------------------------------- #}
+{%- set features = [
+  ("Search", "Every portal,", "one search box.", ["GeM, CPPP and state eProcurement in one list", "Search by work, state, buyer or portal", "Explore on the India map", "Free for everyone"],
+   "Results for &ldquo;solar&rdquo;", [("Rooftop solar, 400 kWp &middot; Pune", "&#8377;1.8 Cr", ""), ("Solar street lights &middot; Rewa", "&#8377;42 L", ""), ("Solar pumps, 25 nos &middot; Jaipur", "&#8377;18 L", ""), ("More open tenders", "&rarr;", "acc")]),
+  ("AI analysis", "Read in seconds,", "in plain words.", ["Scope summary of what the work is", "Value, EMD, fees and dates side by side", "Risk indicators from dates, value and eligibility", "Download the analysis as a report"],
+   "AI tender analysis", [("Scope", "6 staff, 1 year", ""), ("EMD", "&#8377;50,000", ""), ("Risk", "Medium", "warn"), ("Closes", "in 5 days", "warn")]),
+  ("Fit check", "Can you bid?", "Know before you start.", ["Turnover, experience and registrations checked", "Your company profile set beside each tender", "A match score on every tender", "MSE and startup relaxations flagged"],
+   "Your fit &middot; 82% match", [("Turnover &#8377;25 L", "Yes", "ok"), ("Office in MP", "Yes", "ok"), ("3 years Govt work", "Check", "warn"), ("EMD exemption (MSE)", "Yes", "ok")]),
+  ("Prepare", "Ready to fill?", "We keep you on track.", ["Mark a tender &ldquo;Ready to fill&rdquo;", "It joins your dashboard with a document checklist", "Closing dates tracked for you", "Saved tenders in one place"],
+   "Dashboard", [("Documents gathered", "5 of 8", ""), ("Experience certificates", "Pending", "warn"), ("Udyam certificate", "Done", "ok"), ("Bid closes", "30 Nov, 2 PM", "")]),
+  ("Share", "Decide together,", "with your team.", ["Share any tender on WhatsApp in one tap", "Copy a clean link to send anywhere", "Download the tender details", "Open the original on the portal"],
+   "Share this tender", [("WhatsApp", "Share", "ok"), ("Copy link", "Copy", "acc"), ("Download", "PDF", ""), ("View on portal", "&nearr;", "")]),
+] %}
+<section class=lpsec id=what><div class=wrap>
+ <p class=lpstamp>What we do &nbsp;|&nbsp; हमारा काम</p>
+ <div class=lpwhathead><h2>We do the reading. <span>You decide where to bid.</span></h2>
+ <p>A portal gives you a title and a pile of PDFs. Tenderleo turns them into the few facts that decide a bid.</p></div>
+ <div class=lpfeat>
+  <nav class=lpfeatnav aria-label="Features">{% for f in features %}<a class=f{{ loop.index }} href="#feat{{ loop.index }}"><span>{{ ["I","II","III","IV","V"][loop.index0] }}</span>{{ f[0] }}</a>{% endfor %}</nav>
+  <div class=lpfeatlist>{% for f in features %}
+   <article class="lpfcard f{{ loop.index }}" id=feat{{ loop.index }}>
+    <div><p class=lpftag>{{ ["I","II","III","IV","V"][loop.index0] }} &middot; {{ f[0] }}</p>
+    <h3>{{ f[1] }} <span>{{ f[2] }}</span></h3>
+    <ul>{% for p in f[3] %}<li>{{ p|safe }}</li>{% endfor %}</ul></div>
+    <div class=lpmock aria-hidden=true><p>{{ f[4]|safe }}</p>
+     {% for a, b, c in f[5] %}<div><span>{{ a|safe }}</span><b{% if c %} class={{ c }}{% endif %}>{{ b|safe }}</b></div>{% endfor %}</div>
+   </article>{% endfor %}
+  </div>
+ </div>
+</div></section>
+
+{#- ---- How it works -------------------------------------------------------- #}
+<section class="lpsec lptint" id=how><div class=wrap>
+ <div class=lphead><p class=lpstamp>How it works &nbsp;|&nbsp; ऐसे काम करता है</p>
+ <h2>From thousands of tenders to the right ones, in four steps.</h2></div>
+ <ol class=lpsteps>
+  {%- for n, who, t, d in (("01", "Free", "Discover", "Tenders from every official portal, matched to your sectors, places and buyers."),
+      ("02", "Free", "Analyse", "Scope, value, EMD and dates pulled out of the notice, in plain words."),
+      ("03", "Free account", "Qualify", "Your turnover, experience and registrations checked against what each tender asks for."),
+      ("04", "Free account", "Prepare", "Mark a tender ready to fill: it joins your dashboard with its document checklist.")) %}
+  <li><p><b>{{ n }}</b><span>{{ who }}</span></p><h3>{{ t }}</h3><p>{{ d }}</p></li>{% endfor %}
+ </ol>
+ <p class=lpctas><a class=btn href="/signup">Create your free account</a><a class="btn ghost" data-gate href="/browse">Browse tenders first</a></p>
+</div></section>
+
+{#- ---- India by state. The map and its picker are the same markup the old home
+    page drew, so static/js/indiamap.js works unchanged. -#}
+{%- set top_states = state_counts|dictsort(by='value', reverse=true) -%}
+<section class="lpsec sx" id=states data-counts="{{ state_counts|tojson|forceescape }}"><div class=wrap>
+ <div class=lpheadrow><div><p class=lpstamp>By state &nbsp;|&nbsp; राज्य के अनुसार</p>
+ <h2>Explore tenders by state.</h2>
+ <p>Click a state on the map to see its tenders.</p></div>
+ <a data-gate href="/browse">All 36 states and UTs{{ icon('arrow-right') }}</a></div>
+ <div class="lpcard sxgrid">
+  <div class=sxmap>
+   <figure class=mapbox>
+    {% include "_india_map.html" %}
+    <figcaption class=mapcredit>Boundaries: <a href="https://github.com/datameet/maps" target=_blank rel="noopener noreferrer">DataMeet India</a>
+     (<a href="https://creativecommons.org/licenses/by/4.0/" target=_blank rel="noopener noreferrer">CC BY 4.0</a>)</figcaption>
+   </figure>
+   {%- set first = top_states[0][0] if top_states else '' %}
+   <p class=sxtip id=sxtip{% if not first %} hidden{% endif %} data-state="{{ first }}">{{ icon('bank') }}<span><b>{{ first }}</b><i>{{ (top_states[0][1] if first else 0)|num }} Tenders</i></span></p>
+   <p class=sxgo><a class=hbtn id=sxgo data-gate href="/browse{{ '?state=' ~ first|urlquote if first else '' }}">View State Details{{ icon('arrow-right') }}</a></p>
+  </div>
+  {%- if top_states %}
+  <div class=sxtop>
+   <h3>Top States</h3>
+   <ol>{% for s, n in top_states[:6] %}<li><a data-gate href="/browse?state={{ s|urlquote }}" data-state="{{ s }}">{{ icon('map-pin') }}<span>{{ s }}</span><b>{{ n|num }}</b></a></li>{% endfor %}</ol>
+  </div>
+  {%- else %}
+  <div class=sxside id=sxside>
+   <div class=sxcard aria-live=polite>
+    <p class=sxk>{{ icon('map-pin') }}<span id=sxname>Pick a state</span></p>
+    <p class=sxhint id=sxhint>Click any state on the map to see its tenders.</p>
+    <ul class=sxlinks id=sxlinks hidden>
+     <li><a id=sxall data-gate href="/browse">{{ icon('magnifying-glass') }}<span>All open tenders</span>{{ icon('arrow-right') }}</a></li>
+     <li><a id=sxweek data-gate href="/browse?closing=7">{{ icon('clock-countdown') }}<span>Closing in the next 7 days</span>{{ icon('arrow-right') }}</a></li>
+    </ul>
+    <p class=sxpop>Popular states</p>
+    <div class=sxchips>{% for s in ("Maharashtra", "Uttar Pradesh", "Madhya Pradesh", "Rajasthan", "Gujarat", "Karnataka") %}<a class=sxchip data-gate href="/browse?state={{ s|urlquote }}" data-state="{{ s }}">{{ s }}</a>{% endfor %}</div>
+   </div>
+   <div class=sxalert>{{ icon('sparkle') }}<div><b>Tenders matched to your business</b>
+    <span>Set your states and sectors once. See ranked matches every day.</span></div>
+    <a class=hbtn href="/signup">Get ranked matches</a></div>
+  </div>
+  {%- endif %}
+ </div>
+</div></section>
+
+{#- ---- By work: stamp tiles, each a search Browse already understands. ---- #}
+<section class="lpsec lptint" id=work><div class=wrap>
+ <div class=lphead><p class=lpstamp>By work &nbsp;|&nbsp; काम के अनुसार</p>
+ <h2>Find tenders by the work you do.</h2>
+ <p>Pick a kind of work to see every open tender for it.</p></div>
+ <ul class=lpworks>
+  {%- for hi, en, q, d in (
+    ("सड़क", "Road works", "Road", "M8 3 4 21M16 3l4 18M12 4v3M12 10v3M12 16v3"),
+    ("भवन", "Buildings", "Building", "M4 21V5l8-3 8 3v16M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"),
+    ("जल आपूर्ति", "Water supply", "Water supply", "M4 5v6M4 8h8a3 3 0 0 1 3 3v2M15 15.5c0 1.9-.9 3-2 3s-2-1.1-2-3 2-4 2-4 2 2.1 2 4"),
+    ("नाली व सीवर", "Drains and sewers", "Sewer", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M6 9h12M5 12h14M6 15h12"),
+    ("विद्युत", "Electrical", "Electrical", "M12 2 7 22M12 2l5 20M8 8h8M6 13h12M9.4 13l5.2 7M14.6 13l-5.2 7"),
+    ("पुल", "Bridges", "Bridge", "M3 18c3 0 3-2 6-2s3 2 6 2 3-2 6-2M3 8h18M5 8v7M19 8v7M9 8c0 3 1.4 5 3 5s3-2 3-5"),
+    ("सिंचाई", "Irrigation", "Irrigation", "M12 16V9M12 9c-3 0-5-2-5-5 3 0 5 2 5 5zM12 9c0-3 2-5 5-5 0 3-2 5-5 5zM3 19c2 0 2-1.5 4.5-1.5S10 19 12 19s2-1.5 4.5-1.5S19 19 21 19"),
+    ("सौर ऊर्जा", "Solar", "Solar", "M3 21l2-8h14l2 8zM4 17h16M9.5 13 9 21M14.5 13l.5 8M18 3v2M21 6h-2M15.6 4.6 17 6"),
+    ("चिकित्सा उपकरण", "Medical equipment", "Medical", "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"),
+    ("कंप्यूटर", "Computers and IT", "Computer", "M3 4h18v12H3zM8 20h8M12 16v4M10 8l-2 2 2 2M14 8l2 2-2 2"),
+    ("फर्नीचर", "Furniture", "Furniture", "M5 7h14M6 7v13M18 7v13M6 13h12M8 4h8"),
+    ("जनशक्ति", "Manpower", "Manpower", "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21c0-4 2.7-7 6-7s6 3 6 7M7 8h10")) %}
+  <li><a class=stamp data-gate href="/browse?q={{ q|urlquote }}"><span class=lpw><span lang=hi>{{ hi }}</span>
+   <svg viewBox="0 0 24 24" aria-hidden=true focusable=false><path d="{{ d }}"/></svg><b>{{ en }}</b></span></a></li>{% endfor %}
+ </ul>
+ <p class=lpfoot><span>Each kind of work opens its open tenders.</span><a data-gate href="/browse">See every open tender{{ icon('arrow-right') }}</a></p>
+</div></section>
+
+{#- ---- Who it's for (the same four as the About page) --------------------- #}
+<section class=lpsec id=who><div class=wrap>
+ <div class=lphead><p class=lpstamp>Who it&rsquo;s for &nbsp;|&nbsp; किसके लिए</p>
+ <h2>Built for the businesses behind India&rsquo;s growth.</h2>
+ <p>For anyone who bids for government work and has no team to watch every portal.</p></div>
+ <ul class=lpwhofor>
+  {%- for ic, t, d, href in (("hard-hat-duotone", "Contractors", "Civil works, roads, buildings and repairs.", "/browse?sector=civil_construction"),
+      ("plugs-duotone", "Manufacturers", "Equipment, cables, transformers and supplies.", "/browse?sector=industrial_supply"),
+      ("wrench-duotone", "Service providers", "Manpower, security, cleaning, hiring and AMC.", "/browse?sector=manpower_security"),
+      ("storefront-duotone", "MSMEs", "Udyam firms, often exempt from paying EMD.", "/browse")) %}
+  <li><a data-gate href="{{ href }}"><span class=lpico>{{ icon(ic) }}</span><b>{{ t }}</b><span>{{ d }}</span><i>See tenders{{ icon('arrow-right') }}</i></a></li>{% endfor %}
+ </ul>
+</div></section>
+
+{#- ---- Where the data comes from ------------------------------------------ #}
+<section class=lpsec id=data><div class=wrap><div class=lpdark>
+ <div><p class="lpstamp on-dark">Where the data comes from &nbsp;|&nbsp; डेटा का स्रोत</p>
+ <h2>Only official government portals.</h2>
+ <p>Every tender links back to its source. New tenders are collected every day, and a tender
+ stays on the open list until its closing date. We keep the notice and the portal&rsquo;s licence,
+ never your bid documents.</p>
+ {%- if last %}<p class=lpsmall>Last collected {{ last|short_date }}</p>{% endif %}</div>
+ <ul class=lpsrc>
+  <li><b>GeM</b><span>Government e-Marketplace</span></li>
+  <li><b>CPPP</b><span>Central Public Procurement Portal</span></li>
+  <li><b>{{ n_sources }}</b><span>Official portals in all</span></li>
+ </ul>
+</div></div></section>
+
+{#- ---- About -------------------------------------------------------------- #}
+<section class=lpsec id=about><div class="wrap lpabout">
+ <div><p class=lpstamp>About us &nbsp;|&nbsp; हमारे बारे में</p>
+ <h2>Every business should compete on what it can do.</h2>
+ <p>Not on how many hours it can spend searching portals. Tenderleo was built so that a small
+ contractor, supplier or MSME can find the right government tender as easily as a large company
+ with a full bid team.</p>
+ <p>We bring every official portal into one search, read each tender for you, and help you
+ prepare: from search to submission.</p>
+ <p class=lpctas><a class=btn href="{{ demo }}" target=_blank rel="noopener noreferrer">Book a demo</a><a class="btn ghost" href="/about">Read our story</a></p></div>
+ <div>
+  <ul class=lpvalues>
+   {%- for t, d in (("Official sources only", "Every tender comes from a government portal and links back to it."),
+       ("Plain words", "No jargon: the facts that decide a bid, on one page."),
+       ("Your data stays yours", "Your company details are used only to rank tenders for you, never shared.")) %}
+   <li><span>{{ loop.index }}</span><div><b>{{ t }}</b><p>{{ d }}</p></div></li>{% endfor %}
+  </ul>
+  <p class=lpcontact><span><b>Call / WhatsApp</b> <a href="tel:+918964909090">+91 89649 09090</a></span>
+  <span><b>Email</b> <a href="mailto:contact@tenderleo.com">contact@tenderleo.com</a></span>
+  <span><b>Instagram</b> <a href="https://www.instagram.com/tender_leo/" target=_blank rel="noopener noreferrer">@tender_leo</a></span></p>
+ </div>
+</div></section>
+
+{#- ---- FAQ (the About page's answers) ------------------------------------- #}
+<section class=lpsec id=faq><div class=wrap><div class="lpcard lpfaq">
+ <div class=lpfaqside>
+  <p class=lpstamp>FAQ &nbsp;|&nbsp; सवाल-जवाब</p>
+  <h2>Questions people ask, <span>answered plainly.</span></h2>
+  <div class=lpbubble>
+   <p>Didn&rsquo;t find your question? Write to us. Every message is answered by the Tenderleo team.</p>
+   <p class=lpctas><a class="btn lpdarkbtn" href="https://wa.me/918964909090" target=_blank rel="noopener noreferrer">WhatsApp us <span>&rarr;</span></a>
+   <a class="btn ghost" href="{{ demo }}" target=_blank rel="noopener noreferrer">Book a demo</a></p>
+   <p class=lpsmall>contact@tenderleo.com &middot; +91 89649 09090</p>
+  </div>
+ </div>
+ <div class=lpfaqlist>
+  {%- for q, a in (("Is Tenderleo free?", "Browsing every tender is free. A free account adds ranked matches, saved tenders and bid tracking."),
+      ("Where does the data come from?", "Only from official portals such as GeM, CPPP and the state eProcurement sites. Every tender links to its source."),
+      ("How often is it updated?", "New tenders are collected every day, and a tender stays on the open list through its closing date and leaves the day after."),
+      ("Do you submit bids for me?", "No. You bid on the official portal yourself. Tenderleo helps you find the right tenders and prepare for them."),
+      ("Is my company&rsquo;s data safe?", "Your answers are used only to rank tenders for you, and are never shared. You can edit them any time.")) %}
+  <details><summary>{{ q|safe }}</summary><p>{{ a }}</p></details>{% endfor %}
+ </div>
+</div></div></section>
+
+<section class=lpsec><div class=wrap><div class=lpcta>
+ <h2>Your next tender is already published.</h2>
+ <p>Find it today. Free to start, no card needed.</p>
+ <p class=lpctas><a class=btn href="/signup">Start free</a><a class="btn ghost" data-gate href="/browse">Search tenders</a></p>
+</div></div></section>
+
+{#- The logo, drawn large; landing.js plays its animation each time it comes
+    into view. Without JavaScript (or with reduced motion) it simply shows. -#}
+<section class=lpmarkwrap><div class=lpmark id=lpmark role=img aria-label="Tenderleo">
+ <span class=lpmarkicon aria-hidden=true><svg viewBox="0 0 20 20"><path d="M4 5h12M4 10h9M4 15h5"/></svg></span>
+ <span class=lpmarkword aria-hidden=true>{% for ch in "Tenderleo" %}<span{% if loop.index > 6 %} class=leo{% endif %}>{{ ch }}</span>{% endfor %}</span>
 </div>
-</div></div></section>{% endif %}
+<p>Complete tender solutions, from search to submission.</p></section>
+
+</div>
+
+{#- Asked before any link into the product: one free account, then on to where
+    the visitor was going (the sign-in link carries ?next=). -#}
+<dialog class=signpop id=gatepop aria-labelledby=gatepopTitle>
+ <form method=dialog class=signpopx><button value=close aria-label="Close">{{ icon('x') }}</button></form>
+ <p class=kicker>Free account</p>
+ <h2 id=gatepopTitle>Create a free account to continue</h2>
+ <ul class=signpoplist>
+  <li>{{ icon('check-circle') }}Search every open tender in one place</li>
+  <li>{{ icon('check-circle') }}Matches ranked for your company, every day</li>
+  <li>{{ icon('check-circle') }}Save tenders and track the ones you bid on</li>
+ </ul>
+ <p class=signpopact>
+  <a class=btn href="/signup" autofocus>Create free account</a>
+  <a class="btn ghost" id=gateLogin href="/login">Sign in</a>
+ </p>
+ <form method=dialog><button class=signpoplater value=later>Not now</button></form>
+</dialog>
 <script defer src="{{ asset('js/indiamap.js') }}"></script>
-<script defer src="{{ asset('js/home.js') }}"></script>
+<script defer src="{{ asset('js/landing.js') }}"></script>
 {% endblock %}

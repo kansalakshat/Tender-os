@@ -432,7 +432,6 @@ def _render_welcome(db: Session, today: date) -> str:
         n_open=f["n_open"], n_soon=f["n_soon"],
         n_sources=f["n_sources"], n_buyers=f["n_buyers"], last=f["last"],
         states=STATES, state_counts=_state_counts(db, today),
-        portals=_portal_counts(db, today), buyer_cards=_buyer_cards(db, today),
         today=today,
     )
 

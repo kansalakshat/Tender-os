@@ -421,7 +421,6 @@ def test_buyer_strip_and_page_show_only_that_buyers_open_tenders(client, session
     # A page past the end shows the last page, not a database overflow.
     far = client.get("/buyer", params={"name": "Indian Army", "page": 10**21})
     assert far.status_code == 200 and "Boots sooner" in far.text
-    assert '/buyer?name=' in client.get("/").text   # the strip links here
 
     # Signed in with a profile that wants pumps: relevance puts the later-closing
     # pump tender first, closing soonest still puts the boots first.
