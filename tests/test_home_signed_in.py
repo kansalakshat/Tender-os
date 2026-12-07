@@ -194,6 +194,9 @@ def test_menu_live_tenders_matches_and_more(home):
     nav = html[html.index('<nav aria-label="Main">'):html.index("</nav>")]
     assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/about"]
     assert ">Home<" not in nav and "Live Tenders</a>" in nav
+    # Competitors waits beside Dashboard, marked Soon and not a link
+    assert "<span class=navsoon aria-disabled=true>Competitors<em>Soon</em></span>" in nav
+    assert nav.index("Dashboard</a>") < nav.index("Competitors") < nav.index("About</a>")
     more = html[html.index("<details class=more"):html.index("</details>")]
     for item in ("Post a private tender", "See private tenders", "Find a JV partner"):
         assert item in more, item

@@ -78,6 +78,11 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
   color:var(--ink);text-decoration:none;font-size:1rem;font-weight:500}
 .top nav a:hover{background:var(--bone)}
 .top nav a[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:700}
+.top nav .navsoon{display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem;padding:0 .8rem;
+  color:var(--faint);font-size:1rem;font-weight:500;cursor:default;white-space:nowrap}
+.top nav .navsoon em{padding:.05rem .45rem;border-radius:999px;background:var(--warn-soft);color:#92400E;
+  font-style:normal;font-size:.68rem;font-weight:700}
+:root[data-theme=dark] .top nav .navsoon em{color:#FCD34D}
 .top nav .livedot{flex:none;width:.5rem;height:.5rem;margin-right:.5rem;border-radius:50%;
   background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
 /* The More menu: a <details>, so it opens with no script; site.js closes it on
@@ -115,6 +120,14 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
  .more{margin-left:auto}
 }
 @media (max-width:30rem){.acct .btn,.top .demo{display:none}}
+/* Laptop widths: the header holds the whole menu on one line by showing
+   Book a Demo as its calendar alone (the words stay for screen readers) and
+   a shorter account name. */
+@media (min-width:60.01rem) and (max-width:90rem){
+ .top .demo{padding:0 .7rem}
+ .top .demo .demotxt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+ .top .acct .uname{max-width:6.5rem}
+}
 
 /* --- controls -------------------------------------------------------------- */
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;

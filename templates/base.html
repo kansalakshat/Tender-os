@@ -22,7 +22,8 @@
   </svg>
   <b>Tender<span>leo</span></b></a>
  {% block nav %}<nav aria-label="Main"><a href="/browse"><i class=livedot aria-hidden=true></i>Live Tenders</a>
- <a href="/matches">Matches</a><a href="/dashboard">Dashboard</a><a href="/about">About</a></nav>
+ <a href="/matches">Matches</a><a href="/dashboard">Dashboard</a>
+ <span class=navsoon aria-disabled=true>Competitors<em>Soon</em></span><a href="/about">About</a></nav>
  <details class=more data-more>
   <summary>More{{ icon('caret-down') }}</summary>
   <div class=moremenu role=group aria-label="More from Tenderleo">
@@ -34,7 +35,7 @@
     <span><b>Find a JV partner</b><span>Team up with another firm to bid together</span></span><em>Soon</em></p>
   </div>
  </details>{% endblock %}
- <a class="btn ghost sm demo" href="{{ demo }}" target=_blank rel="noopener noreferrer">{{ icon('calendar') }}Book a Demo</a>
+ <a class="btn ghost sm demo" href="{{ demo }}" target=_blank rel="noopener noreferrer" title="Book a Demo">{{ icon('calendar') }}<span class=demotxt>Book a Demo</span></a>
  <span class=acct id=me></span>
  {#- Dark or light, as a sliding switch: the knob carries a moon on the right
      in dark, a sun on the left in light. site.js keeps aria-checked in step. #}
