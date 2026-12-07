@@ -288,6 +288,7 @@ ROBOTS = """User-agent: *
 Disallow: /tenders
 Disallow: /sources
 Disallow: /t/*/extras
+Disallow: /t/*/past-bids
 Disallow: /t/*/cppp
 Disallow: /buyers/strip
 Disallow: /buyer?*sort=

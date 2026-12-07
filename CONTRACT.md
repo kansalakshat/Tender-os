@@ -105,8 +105,14 @@ failure. Tests use `httpx.MockTransport` and never touch the network.
 `app/eligibility.py`:
 `verdict(tender, company, documents) -> ("eligible"|"check"|"not_eligible", list[Item], list[str])`,
 where the last list is the missing document labels. `not_eligible` only when a
-figure printed in the tender (`from_tender=True`) is definitely failed by a
-confirmed figure. When anything is unknown: `check`. The tender page shows the
+figure printed in the tender (`from_tender=True`) is definitely failed by the
+company's own figure (typed in the profile or derived from confirmed documents;
+amended 2026-12-07). When anything is unknown: `check`. A required-document label
+that maps to no doc_type is shown as "also asked for" and never counts as missing.
+An MSE/startup company on a bid with `mse_relaxation`/`startup_relaxation` = yes
+is never failed on turnover (`check` instead). The /matches badge must give the
+same verdict as the tender page, so it also selects every raw key `checklist`
+reads (`emd_amount`). The tender page shows the
 verdict and the missing documents in its eligibility tab. `/matches` may show the
 verdict badge, but it must read only the three keys above with SQL JSON
 extraction, never whole `raw_payload`s.
