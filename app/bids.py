@@ -6,11 +6,10 @@ Owned by the `bids` worker. Mounted in app/api.py.
 from __future__ import annotations
 
 import re
-from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.orm import Session
 
 from .db import get_db
@@ -21,7 +20,6 @@ from .web import render
 router = APIRouter()
 
 SHOWN = 5
-POOL = 100          # newest matching rows ranked in Python; the DB does the filtering
 MAX_WORDS = 6
 WORD = re.compile(r"[a-z0-9]{4,}")
 # Words in nearly every title: matching on them finds nothing similar.
@@ -38,30 +36,23 @@ def _words(text: str | None) -> list[str]:
 
 
 def similar(db: Session, title: str | None, organization: str | None) -> list:
-    """Up to SHOWN finished bids whose item shares words with `title`, the
-    closest first by shared words and same buyer, then shown newest first."""
+    """Up to SHOWN finished bids, best match first: one point per title word in the
+    item and one if a buyer word matches, then newest. Ranked in SQL, so a common
+    word cannot push an older, closer match out of a candidate pool."""
     words = _words(title)
     if not words:
         return []
-    item = func.lower(BidResult.item)
-    rows = db.execute(
+    item, buyer = func.lower(BidResult.item), func.lower(func.coalesce(BidResult.buyer, ""))
+    item_hits = [item.contains(w, autoescape=True) for w in words]
+    buyer_hits = [buyer.contains(w, autoescape=True) for w in _words(organization)]
+    score = sum((case((h, 1), else_=0) for h in item_hits + buyer_hits), literal(0))
+    return db.execute(
         select(BidResult.bid_number, BidResult.item, BidResult.buyer,
                BidResult.bid_end_date, BidResult.award_value, BidResult.bidders)
-        .where(or_(*(item.contains(w, autoescape=True) for w in words)))
-        .order_by(BidResult.bid_end_date.desc().nulls_last(), BidResult.id.desc())
-        .limit(POOL)
+        .where(or_(*item_hits))
+        .order_by(score.desc(), BidResult.bid_end_date.desc().nulls_last(), BidResult.id.desc())
+        .limit(SHOWN)
     ).all()
-    org = _words(organization)
-
-    def score(r) -> tuple[int, int]:
-        text = (r.item or "").lower()
-        buyer = (r.buyer or "").lower()
-        return (sum(w in text for w in words), sum(w in buyer for w in org))
-
-    best = sorted(rows, key=score, reverse=True)[:SHOWN]
-    # Stable sort keeps the DB's newest-first order for equal dates.
-    return sorted(best, key=lambda r: r.bid_end_date or date.min,
-                  reverse=True)
 
 
 @router.get("/t/{tender_id}/past-bids", response_class=HTMLResponse)

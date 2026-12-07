@@ -146,8 +146,8 @@ extraction, never whole `raw_payload`s.
   it on the home PC.
 - GET `/t/{tender_id}/past-bids` (public, no auth): 200 `text/html` fragment
   rendered from `templates/_past_bids.html` (autoescaped), or `""` when there is
-  nothing similar. 404 when the tender doesn't exist. At most 5 results, newest
-  first, each showing item, buyer, end date, award value, and L1-L3 seller and
+  nothing similar. 404 when the tender doesn't exist. At most 5 results, best
+  match first (ranked in SQL), then newest, each showing item, buyer, end date, award value, and L1-L3 seller and
   price. Matching: item words and buyer against the tender's title and
   organization. Select only the columns shown; never load `tenders.raw_payload`.
   An index the query needs is a contract request (the lead writes 0018).

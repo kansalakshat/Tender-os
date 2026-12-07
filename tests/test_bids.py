@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.api import app, get_db
 from app.models import BidResult, Source, Tender
@@ -59,3 +60,16 @@ def test_nothing_similar_is_empty_and_missing_tender_404(client):
         db.commit()
     assert client.get("/t/2/past-bids").text == ""
     assert client.get("/t/999/past-bids").status_code == 404
+
+
+def test_older_closer_match_beats_many_recent_one_word_matches(client):
+    with client.app.dependency_overrides[get_db]() as db:
+        db.add(Tender(source_id=1, external_ref="c", source_url="u3",
+                      title="Steel almirah cupboard", status="open"))
+        db.add_all([bid(100 + i, "Steel table", buyer="Other", end=date(2026, 11, 20))
+                    for i in range(120)])
+        db.add(bid(999, "Steel almirah cupboard large", buyer="Other", end=date(2025, 1, 1)))
+        db.commit()
+        tid = db.scalar(select(Tender.id).where(Tender.external_ref == "c"))
+    html = client.get(f"/t/{tid}/past-bids").text
+    assert "GEM/2026/B/999<" in html
