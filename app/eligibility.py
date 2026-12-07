@@ -210,8 +210,8 @@ _LABELS = {"eligible": "Eligible", "check": "Check", "not_eligible": "Not eligib
 
 
 def _doc_type_for(label: str) -> str | None:
-    text = " " + " ".join(re.findall(r"[a-z]+", label.lower())) + " "
-    return next((t for w, t in _DOC_WORDS if f" {w} " in text or w in ("turnover", "experience") and w in text), None)
+    return next((t for w, t in _DOC_WORDS
+                 if re.search(rf"\b{w}" + (r"\b" if len(w) <= 4 else ""), label, re.I)), None)
 
 
 def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
@@ -223,10 +223,13 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
     Never filters: callers show every tender whatever this says.
     """
     items = checklist(tender, company)
+    regs = set(getattr(company, "registrations", None) or [])
     raw = getattr(tender, "raw_payload", None)
     raw = raw if isinstance(raw, dict) else {}
     failed = unknown = False
     printed = False
+    have = {getattr(d, "doc_type", None) for d in documents or []
+            if getattr(d, "confirmed", False)}
 
     need = _decimal(raw.get("min_turnover"))
     if need is not None:
@@ -239,9 +242,19 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
                               "your profile to check.", True))
         else:
             ok = mine >= need
-            failed |= not ok
-            items.append(Item(ok, "Minimum turnover", f"The bid asks for {_inr(need)}. "
-                              f"Yours: {_inr(mine)}.", True))
+            relaxed = any(
+                kind in regs and str(raw.get(kind + "_relaxation") or "").lower() == "yes"
+                for kind in ("mse", "startup"))
+            if not ok and relaxed:
+                items.append(Item(False, "Minimum turnover", f"The bid asks for {_inr(need)} "
+                                  f"and you have {_inr(mine)}, but it relaxes turnover for "
+                                  "MSEs and startups. Check the bid to see if you qualify.", True))
+            else:
+                # Only a confirmed turnover document makes the figure firm enough
+                # to turn a shortfall into "not eligible"; a typed one is "check".
+                failed |= not ok and "turnover" in have
+                items.append(Item(ok, "Minimum turnover", f"The bid asks for {_inr(need)}. "
+                                  f"Yours: {_inr(mine)}.", True))
 
     years = _decimal(raw.get("min_experience_years"))
     if years is not None:
@@ -252,19 +265,19 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
             items.append(Item(False, "Years of experience", f"The bid asks for {int(years) if years == int(years) else years} "
                               "years of past experience. Add your years in business.", True))
         else:
-            ok = mine >= years
-            failed |= not ok
+            ok = mine >= years       # typed only, so a shortfall is "check", never "not eligible"
             items.append(Item(ok, "Years of experience", f"The bid asks for {int(years) if years == int(years) else years} "
                               f"years. Yours: {mine}.", True))
 
-    have = {getattr(d, "doc_type", None) for d in documents or []
-            if getattr(d, "confirmed", False)}
     required = raw.get("required_documents")
     missing = []
     if isinstance(required, list):
         printed = True
-        missing = [str(x) for x in required if isinstance(x, str)
-                   and _doc_type_for(x) not in have]
+        labels = [x for x in required if isinstance(x, str)]
+        missing = [x for x in labels if (t := _doc_type_for(x)) and t not in have]
+        extra = [x for x in labels if _doc_type_for(x) is None]
+        if extra:
+            items.append(Item(True, "Also asked for", ", ".join(extra) + ".", False))
     if failed:
         return "not_eligible", items, missing
     clear = printed and not unknown and not missing and \
@@ -291,13 +304,14 @@ def badges(db, company, tender_ids, documents) -> dict[int, str]:
     rows = db.execute(select(
         Tender.id, Tender.title, Tender.estimated_value,
         p["min_turnover"].as_float(), p["min_experience_years"].as_float(),
-        p["required_documents"].as_json(),
+        p["required_documents"].as_json(), p["emd_amount"].as_float(),
+        p["mse_relaxation"].as_string(), p["startup_relaxation"].as_string(),
     ).where(Tender.id.in_(list(tender_ids)))).all()
     out = {}
-    for tid, title, value, turnover, years, required in rows:
-        raw = {k: v for k, v in (("min_turnover", turnover),
-                                 ("min_experience_years", years),
-                                 ("required_documents", required)) if v is not None}
+    keys = ("min_turnover", "min_experience_years", "required_documents",
+            "emd_amount", "mse_relaxation", "startup_relaxation")
+    for tid, title, value, *found in rows:
+        raw = {k: v for k, v in zip(keys, found) if v is not None}
         out[tid] = verdict(SimpleNamespace(title=title, estimated_value=value,
                                            raw_payload=raw), company, documents)[0]
     return out

@@ -35,6 +35,16 @@ def pdf_text(data: bytes) -> str:
         return ""
 
 
+def rupees(number: str, unit: str | None = None) -> float | None:
+    """"2.5", "Crore" -> 25000000.0. The one place lakh and crore are applied."""
+    try:
+        n = float(number.replace(",", ""))
+    except ValueError:
+        return None
+    unit = (unit or "").lower()
+    return n * (1e7 if unit.startswith("cr") else 1e5 if unit.startswith(("lakh", "lac")) else 1)
+
+
 def _money(text: str) -> float | None:
     """First rupee amount in `text`, with Lakh / Crore words applied."""
     m = re.search(
@@ -42,16 +52,7 @@ def _money(text: str) -> float | None:
         text, re.I)
     if not m:
         return None
-    try:
-        n = float(m.group(1).replace(",", ""))
-    except ValueError:
-        return None
-    unit = (m.group(2) or "").lower()
-    if unit.startswith("cr"):
-        n *= 1e7
-    elif unit.startswith(("lakh", "lac")):
-        n *= 1e5
-    return n
+    return rupees(m.group(1), m.group(2))
 
 
 def _date(text: str) -> str | None:

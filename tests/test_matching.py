@@ -356,4 +356,6 @@ def test_badges_read_only_three_keys_and_never_hide(db):
                 Tender(id=2, source_id=src.id, external_ref="b", source_url="u", title="Ink",
                        status="open", raw_payload=None)]); db.commit()
     co = N(annual_turnover=1_000_000, years_in_business=5, registrations=[])
-    assert badges(db, co, [1, 2], []) == {1: "not_eligible", 2: "check"}
+    assert badges(db, co, [1, 2], [N(doc_type="turnover", confirmed=True)]) == {
+        1: "not_eligible", 2: "check"}
+    assert badges(db, co, [1], []) == {1: "check"}
