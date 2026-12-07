@@ -106,8 +106,9 @@ failure. Tests use `httpx.MockTransport` and never touch the network.
 `verdict(tender, company, documents) -> ("eligible"|"check"|"not_eligible", list[Item], list[str])`,
 where the last list is the missing document labels. `not_eligible` only when a
 figure printed in the tender (`from_tender=True`) is definitely failed by the
-company's own figure (typed in the profile or derived from confirmed documents;
-amended 2026-12-07). When anything is unknown: `check`. A required-document label
+company's figure FROM CONFIRMED DOCUMENTS (annual_turnover counts only when a
+confirmed turnover document exists; years_in_business is typed only, so a shortfall
+there is `check`, never `not_eligible`; amended 2026-12-07). When anything is unknown: `check`. A required-document label
 that maps to no doc_type is shown as "also asked for" and never counts as missing.
 An MSE/startup company on a bid with `mse_relaxation`/`startup_relaxation` = yes
 is never failed on turnover (`check` instead). The /matches badge must give the
@@ -146,8 +147,8 @@ extraction, never whole `raw_payload`s.
   it on the home PC.
 - GET `/t/{tender_id}/past-bids` (public, no auth): 200 `text/html` fragment
   rendered from `templates/_past_bids.html` (autoescaped), or `""` when there is
-  nothing similar. 404 when the tender doesn't exist. At most 5 results, newest
-  first, each showing item, buyer, end date, award value, and L1-L3 seller and
+  nothing similar. 404 when the tender doesn't exist. At most 5 results, best
+  match first (ranked in SQL), then newest, each showing item, buyer, end date, award value, and L1-L3 seller and
   price. Matching: item words and buyer against the tender's title and
   organization. Select only the columns shown; never load `tenders.raw_payload`.
   An index the query needs is a contract request (the lead writes 0018).
