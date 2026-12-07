@@ -1399,3 +1399,14 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 .abbtn.ghost:hover{background:rgba(255,255,255,.12);color:#fff}
 :root[data-theme=dark] .abcta{background:#1A3A6B}
 @media (prefers-reduced-motion:no-preference){.abwho a:hover{transform:translateY(-2px)}}
+
+/* company documents */
+.doclist{list-style:none;margin:0 0 1.5rem;padding:0;display:flex;flex-direction:column;gap:.75rem}
+.doclist li.ok b{color:#1E7A46}
+.doclist li.check b{color:#A15C00}
+.docbox{border:1px solid var(--hline);border-radius:14px;padding:1.1rem 1.35rem;margin-bottom:1rem}
+.docbox h3{margin:0 0 .25rem}
+.docbox .f{display:block;margin:.6rem 0;max-width:34rem}
+.docbox .f span{display:block;font-weight:600;margin-bottom:.25rem}
+.docbox .f input,.docbox .f select{width:100%;min-height:2.75rem;font-size:1.05rem}
+.docerr{color:#B3261E;font-weight:600;margin:.5rem 0 0}

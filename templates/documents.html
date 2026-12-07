@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{#- Company documents: upload, check what was read, download, delete. Plain on
+    purpose: the readers are 50-60 and want large type and one thing at a time.
+    Everything here is autoescaped Jinja; documents.js only posts the forms. -#}
+{% block content %}<section class="sec px2"><div class=wrap>
+<h1>Your documents</h1>
+<p class=lede>Keep your registrations and certificates here. We read the key facts so you can check them, and use them to see which tenders you qualify for. Files are stored privately and only you can open them.</p>
+
+<h2>What we still need</h2>
+<ul class=doclist>{% for c in checklist %}<li class="{{ 'ok' if c.have else 'check' }}"><b>{{ 'Added' if c.have else 'Not added yet' }}</b> {{ c.label }}</li>{% endfor %}</ul>
+
+<h2>Add a document</h2>
+<form id=docupload class=docbox data-max="{{ max_mb * 1000000 }}">
+ <label class=f><span>What is it?</span>
+  <select name=doc_type required>{% for k, label in doc_types.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></label>
+ <label class=f><span>File (PDF, JPEG or PNG, up to {{ max_mb }} MB)</span>
+  <input type=file name=file accept="application/pdf,image/jpeg,image/png" required></label>
+ <p class=actions><button class=hbtn type=submit>Upload</button></p>
+ <p id=docerr role=alert class=docerr></p>
+</form>
+
+<h2>Your files</h2>
+{% if not docs %}<p class=hint>Nothing uploaded yet.</p>{% endif %}
+<ul class=doclist>{% for d in docs %}
+ <li class=docbox data-id="{{ d.id }}">
+  <h3>{{ doc_types.get(d.doc_type, d.doc_type) }}</h3>
+  <p class=hint>{{ d.filename }} &middot; {{ ((d.size_bytes / 1024)|round|int) }} KB &middot;
+   {% if d.confirmed %}details confirmed{% else %}please check the details below and save them{% endif %}</p>
+  <form class=docform data-id="{{ d.id }}">
+   {% for key, label, kind in specs[d.doc_type] %}
+   <label class=f><span>{{ label }}</span>
+    {% if kind == 'select' %}<select name="{{ key }}"><option value="">Not sure</option>
+     {% for o in ('micro', 'small', 'medium') %}<option value="{{ o }}"{% if d.fields.get(key) == o %} selected{% endif %}>{{ o|capitalize }}</option>{% endfor %}</select>
+    {% else %}<input name="{{ key }}" type="{{ kind }}"{% if kind == 'number' %} min=0 step=any inputmode=decimal{% endif %} value="{{ d.fields.get(key, '') }}">{% endif %}</label>
+   {% endfor %}
+   <label class=f><span>Issued on (optional)</span><input name=issued_on type=date value="{{ d.issued_on or '' }}"></label>
+   <label class=f><span>Valid until (optional)</span><input name=expires_on type=date value="{{ d.expires_on or '' }}"></label>
+   <p class=actions><button class=hbtn type=submit>Save these details</button>
+    <a class="hbtn ghost" href="/profile/documents/{{ d.id }}/file">Download</a></p>
+   <p role=alert class=docerr></p>
+  </form>
+  <form method=post action="/profile/documents/{{ d.id }}/delete"><button class="hbtn ghost" type=submit>Delete this file</button></form>
+ </li>{% endfor %}
+</ul>
+<p class=actions><a href="/profile">Back to your profile</a></p>
+</div></section>
+<script defer src="{{ asset('js/documents.js') }}"></script>
+{% endblock %}
