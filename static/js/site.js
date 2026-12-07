@@ -239,7 +239,14 @@ function toggleTheme(){
   const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem('tos-theme', next); } catch(e) { /* private mode */ }
+  paintSwitch();
 }
+// The header switch says which theme is on, for screen readers as well.
+function paintSwitch(){
+  const dark = document.documentElement.dataset.theme === 'dark';
+  for(const s of document.querySelectorAll('.tswitch')) s.setAttribute('aria-checked', dark ? 'true' : 'false');
+}
+paintSwitch();
 function signout(){
   fetch('/auth/logout',{method:'POST'}).then(()=>location.assign('/'));}
 

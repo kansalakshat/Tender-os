@@ -195,7 +195,7 @@ def test_landing_header_is_short_and_the_footer_follows_without_a_gap(db_with_bu
     assert re.findall(r'href="([^"]+)"', nav) == ["#what", "#how"]
     css = (STATIC / "css" / "site.css").read_text(encoding="utf-8")
     assert ".lphome main{padding-bottom:0}" in css
-    assert ".lphome .top .themebtn,.lphome #me .btn{display:none}" in css
+    assert ".lphome .top .tswitch,.lphome #me .btn{display:none}" in css
     # other pages keep the full menu
     app.dependency_overrides[get_db] = lambda: db_with_buyers()
     try:

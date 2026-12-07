@@ -112,7 +112,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
  .top nav{order:3;width:100%;margin:0;overflow-x:auto;scrollbar-width:none}
  .top nav::-webkit-scrollbar{display:none}
  .top nav a{flex:none;padding:0 .7rem}
- .themebtn{margin-left:auto}
+ .more{margin-left:auto}
 }
 @media (max-width:30rem){.acct .btn,.top .demo{display:none}}
 
@@ -584,11 +584,41 @@ html[data-wide] main .wrap{max-width:100rem}
 .menu a:hover,.menu button:hover{background:var(--bone);color:var(--ink)}
 
 /* --- theme switch ---------------------------------------------------------- */
-.themebtn{flex:none;width:2.75rem;min-height:2.75rem;padding:0;background:var(--panel);color:var(--ink);border-color:var(--stone-2)}
-.themebtn:hover{background:var(--bone);color:var(--ink);border-color:var(--stone-2)}
-.themebtn .i{width:1.2rem;height:1.2rem}
-.themebtn .sun,:root[data-theme=dark] .themebtn .moon{display:none}
-:root[data-theme=dark] .themebtn .sun{display:block}
+/* The theme switch: a pill with a glass knob. Light: knob left with a sun,
+   "Light" beside it. Dark: knob right with a moon, "Dark" before it. */
+.tswitch{--tsw:6.6rem;--tsk:2.25rem;position:relative;flex:none;width:var(--tsw);height:2.75rem;min-height:2.75rem;padding:0;
+  overflow:hidden;border:1px solid #CBD5E1;border-radius:999px;color:#3F4A5C;font-size:.9rem;font-weight:600;
+  background:linear-gradient(180deg,#F5F7FA,#E2E8F0);box-shadow:inset 0 1px 2px rgba(15,39,71,.10)}
+.tswitch:hover{border-color:#94A3B8;color:#162033;background:linear-gradient(180deg,#F5F7FA,#E2E8F0)}
+.tswitch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tsword{position:absolute;top:0;bottom:0;display:flex;align-items:center}
+.tsdark{left:.85rem;opacity:0}
+.tslight{right:.8rem}
+.tsknob{position:absolute;top:calc((2.75rem - 2px - var(--tsk)) / 2);left:.2rem;display:grid;place-items:center;
+  width:var(--tsk);height:var(--tsk);border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#FFFFFF,#EEF2F7 70%);
+  box-shadow:0 2px 6px rgba(15,39,71,.22),inset 0 0 0 1px rgba(255,255,255,.8)}
+.tsknob svg{grid-area:1/1;width:1.15rem;height:1.15rem;fill:none;stroke:#B45309;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tsknob .tssun circle{fill:#F59E0B;stroke:#B45309}
+.tsknob .tsmoon{opacity:0;fill:#FFFFFF;stroke:none;transform:rotate(-60deg) scale(.6)}
+:root[data-theme=dark] .tswitch{border-color:#2F5F9E;color:#E9EDF2;
+  background:linear-gradient(180deg,#1E5AA0,#123A6E);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+:root[data-theme=dark] .tswitch:hover{border-color:#4F82C4;color:#fff}
+:root[data-theme=dark] .tsdark{opacity:1}
+:root[data-theme=dark] .tslight{opacity:0}
+:root[data-theme=dark] .tsknob{transform:translateX(calc(var(--tsw) - 2px - var(--tsk) - .4rem));
+  background:radial-gradient(circle at 35% 30%,#4C86CF,#1F5799 70%);
+  box-shadow:0 3px 10px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.35),0 0 0 3px rgba(255,255,255,.08)}
+:root[data-theme=dark] .tsknob .tssun{opacity:0;transform:rotate(90deg) scale(.6)}
+:root[data-theme=dark] .tsknob .tsmoon{opacity:1;transform:none}
+@media (prefers-reduced-motion:no-preference){
+  .tsknob{transition:transform .45s cubic-bezier(.65,0,.35,1),background .45s,box-shadow .45s}
+  .tsknob svg{transition:opacity .3s,transform .45s cubic-bezier(.65,0,.35,1)}
+  .tsword{transition:opacity .3s}
+  .tswitch{transition:background .45s,border-color .45s,color .45s}
+}
+/* On a phone the words go: the knob alone says which theme is on. */
+@media (max-width:40rem){.tswitch{--tsw:4.4rem}.tsword{display:none}}
 
 /* --- states ---------------------------------------------------------------- */
 #flash:not(:empty){padding-top:1.25rem}
@@ -1451,7 +1481,7 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
    dark mode follows; the two "documents" (the portal page and the synopsis)
    keep their paper colours in both themes, as a printed page would. */
 .lphome main{padding-bottom:0}
-.lphome .top .themebtn,.lphome #me .btn{display:none}
+.lphome .top .tswitch,.lphome #me .btn{display:none}
 .lpbar{background:#162033;color:#fff;font-size:.88rem}
 .lpbar .wrap{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.35rem 1.25rem;padding-block:.5rem}
 .lpbar p{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;justify-content:center}
