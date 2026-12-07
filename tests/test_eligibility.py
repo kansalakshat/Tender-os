@@ -137,6 +137,8 @@ def test_verdict_levels_and_missing_documents():
     docs = [N(doc_type="turnover", confirmed=True), N(doc_type="work_order", confirmed=False)]
     code, items, missing = verdict(t, rich, docs)
     assert code == "check" and missing == ["Experience Criteria", "OEM Authorization Certificate"]
+    assert not any(i.label == "Documents to have ready" for i in items)
+    assert any("3 years" in i.detail and "3.0" not in i.detail for i in items)
     t2 = N(title="Supply of pens", estimated_value=None, raw_payload={"min_turnover": 1_000_000})
     assert verdict(t2, rich, [])[0] == "eligible"
     poor = N(annual_turnover=500_000, years_in_business=6, registrations=[])
