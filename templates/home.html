@@ -14,8 +14,10 @@
  <a class=lpcall href="tel:+918964909090">WhatsApp / Call +91 89649 09090</a>
 </div></div>{% endblock %}
 
-{% block nav %}<nav aria-label="Main"><a href="#what">What we do</a><a href="#how">How it works</a>
- <a href="#states">By state</a><a href="/about">About</a><a href="#faq">FAQ</a></nav>{% endblock %}
+{#- The landing's header: two links into the page, then "Sign in" (site.js).
+    The theme switch and the header's sign-up button are hidden here (.lphome). #}
+{% block htmlattrs %} class=lphome{% endblock %}
+{% block nav %}<nav aria-label="Main"><a href="#what">What we do</a><a href="#how">How it works</a></nav>{% endblock %}
 
 {% block body %}
 <div class=lp>

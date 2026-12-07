@@ -181,3 +181,23 @@ def test_landing_lists_top_states_when_tenders_name_them(db_with_buyers, monkeyp
     assert "<h3>Top States</h3>" in states and "id=sxside" not in states
     assert '<a data-gate href="/browse?state=Madhya%20Pradesh" data-state="Madhya Pradesh">' in states
     assert "<span>Madhya Pradesh</span><b>2</b>" in states
+
+
+def test_landing_header_is_short_and_the_footer_follows_without_a_gap(db_with_buyers, monkeypatch):
+    """The landing's header has only its two in-page links; the theme switch and
+    the header's sign-up button are hidden there, and the page meets the footer
+    with no band of background between them."""
+    html = _home(db_with_buyers, monkeypatch)
+    assert html.startswith("<!doctype html><html lang=en class=lphome>")
+    nav = html[html.index('<nav aria-label="Main">'):html.index("</nav>")]
+    assert re.findall(r'href="([^"]+)"', nav) == ["#what", "#how"]
+    css = (STATIC / "css" / "site.css").read_text(encoding="utf-8")
+    assert ".lphome main{padding-bottom:0}" in css
+    assert ".lphome .top .themebtn,.lphome #me .btn{display:none}" in css
+    # other pages keep the full menu
+    app.dependency_overrides[get_db] = lambda: db_with_buyers()
+    try:
+        about = TestClient(app).get("/about").text
+    finally:
+        app.dependency_overrides.clear()
+    assert "class=lphome" not in about and '<a href="/browse">Browse</a>' in about

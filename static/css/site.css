@@ -1422,6 +1422,8 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
    header) so no other page changes. Theme colours come from the variables, so
    dark mode follows; the two "documents" (the portal page and the synopsis)
    keep their paper colours in both themes, as a printed page would. */
+.lphome main{padding-bottom:0}
+.lphome .top .themebtn,.lphome #me .btn{display:none}
 .lpbar{background:#162033;color:#fff;font-size:.88rem}
 .lpbar .wrap{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.35rem 1.25rem;padding-block:.5rem}
 .lpbar p{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;justify-content:center}
