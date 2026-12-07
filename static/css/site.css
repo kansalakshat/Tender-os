@@ -66,7 +66,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(-
 
 /* --- header ---------------------------------------------------------------- */
 .top{position:sticky;top:0;z-index:50;background:var(--panel);border-bottom:1px solid var(--stone)}
-.top > .wrap{display:flex;align-items:center;gap:.5rem .75rem;flex-wrap:wrap;min-height:4.25rem;padding-block:.5rem}
+.top > .wrap{max-width:88rem;display:flex;align-items:center;gap:.5rem .75rem;flex-wrap:wrap;min-height:4.25rem;padding-block:.5rem}
 .brand{display:inline-flex;align-items:center;gap:.6rem;color:var(--ink);text-decoration:none;
   font-size:1.35rem;font-weight:700;white-space:nowrap}
 .brand:hover{color:var(--ink)}
