@@ -124,3 +124,22 @@ def test_nothing_appears_when_the_tender_has_no_enriched_data():
     assert _item(items, "Earnest money deposit") is None
     assert _item(items, "Contract period") is None
     assert _item(items, "Fits your bid capacity") is None
+
+
+def test_verdict_levels_and_missing_documents():
+    from types import SimpleNamespace as N
+    from app.eligibility import verdict
+    raw = {"min_turnover": 1_000_000, "min_experience_years": 3,
+           "required_documents": ["Bidder Turnover", "Experience Criteria",
+                                  "OEM Authorization Certificate"]}
+    t = N(title="Supply of pens", estimated_value=None, raw_payload=raw)
+    rich = N(annual_turnover=5_000_000, years_in_business=6, registrations=[])
+    docs = [N(doc_type="turnover", confirmed=True), N(doc_type="work_order", confirmed=False)]
+    code, items, missing = verdict(t, rich, docs)
+    assert code == "check" and missing == ["Experience Criteria", "OEM Authorization Certificate"]
+    t2 = N(title="Supply of pens", estimated_value=None, raw_payload={"min_turnover": 1_000_000})
+    assert verdict(t2, rich, [])[0] == "eligible"
+    poor = N(annual_turnover=500_000, years_in_business=6, registrations=[])
+    assert verdict(t2, poor, [])[0] == "not_eligible"
+    assert verdict(t2, None, [])[0] == "check"
+    assert verdict(N(title="x", estimated_value=None, raw_payload={}), rich, [])[0] == "check"

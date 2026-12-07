@@ -123,6 +123,43 @@ def _money(value: str | None) -> float | None:
         return None
 
 
+def _turnover(value: str | None) -> float | None:
+    """"For 3 Years 1 Lakh s" -> 100000.0. GeM prints a count of lakhs or crores
+    (or plain rupees) after the years the average covers."""
+    if not value:
+        return None
+    value = re.sub(r"^\s*For\s+\d+\s+Years?\b", "", value, flags=re.I)
+    m = re.search(r"([\d,]+(?:\.\d+)?)\s*(crores?|cr\b|lakhs?|lacs?)?", value, re.I)
+    if not m:
+        return None
+    try:
+        n = float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    unit = (m.group(2) or "").lower()
+    return n * (1e7 if unit.startswith("cr") else 1e5 if unit.startswith(("lakh", "lac")) else 1)
+
+
+def eligibility_terms(flat: str) -> dict:
+    """The three figures eligibility reads: min_turnover (rupees),
+    min_experience_years and required_documents. Missing ones are absent."""
+    out: dict[str, object] = {}
+    turnover = _turnover(_field(flat, "Minimum Average Annual Turnover of the bidder"))
+    if turnover:
+        out["min_turnover"] = turnover
+    m = re.match(r"\s*(?:Required\s*)?(\d{1,2})\b",
+                 _field(flat, "Years of Past Experience") or "")
+    if m:
+        out["min_experience_years"] = float(m.group(1))
+    docs = _field(flat, "Document required from seller")
+    if docs:
+        items = [d.strip(" .") for d in docs.split(",")]
+        items = [d for d in items if 2 < len(d) <= 80][:20]
+        if items:
+            out["required_documents"] = items
+    return out
+
+
 # The attachments a bid document points at. They are never in the extracted
 # text -- pypdf reads visible glyphs, and these live in /Annots link objects, so
 # a text regex finds nothing. Six sampled documents carried 4 to 26 links each.
@@ -280,5 +317,6 @@ def parse_bid_pdf(data: bytes) -> dict:
         if val:
             out[key] = val
 
+    out.update(eligibility_terms(flat))
     out["links"] = found_links
     return out

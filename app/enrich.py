@@ -175,7 +175,8 @@ def enrich_one(db: Session, tender: Tender, client: httpx.Client) -> bool:
     # at (specification, terms, annexures); see bidpdf.extract_links.
     for key in ("emd_amount", "contract_period", "quantity", "office", "ministry",
                 "bid_type", "offer_validity", "bid_opening", "mse_relaxation",
-                "startup_relaxation", "links"):
+                "startup_relaxation", "min_turnover", "min_experience_years",
+                "required_documents", "links"):
         value_ = fields.get(key)
         # An empty link list is not worth storing, and writing a key that is
         # already identical would mark the row updated for no reason.

@@ -89,3 +89,21 @@ def test_clean_drops_hindi_words_with_leaked_ascii():
     assert _field(flat, "Type of Bid") == "Two Packet Bid"
     assert _field(flat, "Contract Period") == "1 Year s"
     assert "Time allowed" in flat and "/Minimum Average" in flat
+
+
+def test_eligibility_terms_from_gem_text():
+    from app.bidpdf import eligibility_terms
+    flat = _clean(
+        "/Item Category Guidewires /Minimum Average Annual Turnover of the bidder "
+        "For 3 Years 1 Lakh s % % /OEM Average Turnover Last 3 Years 6 Lakh s "
+        "/Years of Past Experience Required 3 Years /Document required from seller "
+        "Experience Criteria,Bidder Turnover,Certificate (Requested in ATC),OEM "
+        "Authorization Certificate /Bid Details")
+    assert eligibility_terms(flat) == {
+        "min_turnover": 100000.0, "min_experience_years": 3.0,
+        "required_documents": ["Experience Criteria", "Bidder Turnover",
+                               "Certificate Requested in ATC",
+                               "OEM Authorization Certificate"]}
+    assert eligibility_terms("/Item Category Pens") == {}
+    assert eligibility_terms(_clean("Minimum Average Annual Turnover of the bidder "
+                                    "For 3 Years 2 Crore s")) == {"min_turnover": 2e7}
