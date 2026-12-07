@@ -786,17 +786,11 @@ def profile_complete(company) -> int:
 TREND_DAYS = 14
 
 
-def _match_trend(db: Session, ids: list[int], today: date) -> list[int]:
+def _match_trend(published, today: date) -> list[int]:
     """New matches per day: how many of this company's matching tenders were
-    published on each of the last fourteen days, oldest first."""
-    days = [0] * TREND_DAYS
-    start = today - timedelta(days=TREND_DAYS - 1)
-    for i in range(0, len(ids), 500):          # SQLite caps an IN list's size
-        for day in db.scalars(select(Tender.published_date).where(
-                Tender.id.in_(ids[i:i + 500]), Tender.published_date >= start,
-                Tender.published_date <= today)):
-            days[(day - start).days] += 1
-    return days
+    published on each of the last fourteen days, oldest first. `published` is
+    the digest's (day, count) pairs, so this costs no query."""
+    return _per_day(published, today - timedelta(days=TREND_DAYS - 1), TREND_DAYS)
 
 
 # What each kind of reason means to the reader, for "Why These Match?".
@@ -878,7 +872,7 @@ def results(
     return render("matches.html", title="Matches", company=company, total=d.total,
                   shown=shown, top=max((sc for sc, _r, _t in scored), default=0),
                   profile_pct=profile_complete(company),
-                  trend=_match_trend(db, [tid for _s, _r, tid in d.scored], today_ist()),
+                  trend=_match_trend(d.published, today_ist()),
                   why=_why_matched(shown),
                   sorts=[(k, v[0]) for k, v in MATCH_SORTS.items()],
                   sort=sort, order=order,
@@ -915,6 +909,18 @@ def _fit(db: Session, company: Company | None, t: Tender, today: date) -> str:
     return render("_fit.html", company=company, hit=hit)
 
 
+def _open_mentioning(db: Session, term: str, today: date) -> int:
+    """Open tenders whose title contains `term`, shared for ten minutes.
+
+    Every tender page asks this for the same few hundred sector terms. Counted
+    all at once per page it was a full scan of the table on every view (0.6 s
+    on 66k rows); one term at a time uses the trigram index (a few ms) and,
+    once cached, costs no query at all."""
+    return shared(db, ("open_mentioning", term, today), 600, lambda db: db.scalar(
+        select(func.count()).select_from(Tender)
+        .where(Tender.title.ilike(f"%{term}%"), *_open_now(today))))
+
+
 def _related(db: Session, t: Tender, today: date) -> str:
     """Same tender on other sources, more from this buyer, and similar work."""
     # A null deadline is unknown, not expired -- the same rule GET /tenders
@@ -944,14 +950,10 @@ def _related(db: Session, t: Tender, today: date) -> str:
     # commonest ones ("maintenance", "repair") appear in most notices and would
     # make every tender "similar" to every other -- see build_idf.
     terms = sorted({x for s in derive_sectors(t.title) for x in sector_terms(s, t.title)})
-    counts = {}
-    if terms:
-        # One query for every term: each round trip to the database costs more
-        # than the count itself.
-        got = db.execute(select(*(
-            func.count().filter(Tender.title.ilike(f"%{term}%")) for term in terms
-        )).where(*others)).one()
-        counts = {term: c for term, c in zip(terms, got) if c}
+    # The term is read out of this title, so this tender is in its own count
+    # whenever it is open itself.
+    mine = int(t.duplicate_of is None and (t.deadline is None or t.deadline >= today))
+    counts = {term: n for term in terms if (n := _open_mentioning(db, term, today) - mine) > 0}
     if counts:
         term = min(counts, key=counts.get)
         sections.append({
@@ -1131,8 +1133,10 @@ def cppp_captcha(request: Request, tender_id: int, body: dict = Body(default={})
 
 @router.post("/t/{tender_id}/cppp", response_class=HTMLResponse)
 async def cppp_open(request: Request, tender_id: int, db: Session = Depends(get_db)):
-    t = _cppp_tender(db, tender_id)
-    _cppp_limit(request, db)
+    # Sync database calls go to the threadpool: run here they would stall the
+    # event loop, and every other request with it, for each round trip.
+    t = await run_in_threadpool(_cppp_tender, db, tender_id)
+    await run_in_threadpool(_cppp_limit, request, db)
     form = parse_qs((await request.body()).decode(errors="replace"))
     state = form.get("state", [""])[0]
     captcha = form.get("captcha", [""])[0].strip()[:20]
@@ -1492,14 +1496,8 @@ def dashboard(db: Session = Depends(get_db), user: User | None = Depends(current
     if company is not None:
         d = match_digest(db, company, strict=strict_set(company))
         matched_total = d.total
-        ids = [tid for _s, _r, tid in d.scored]
-        pub = []
-        for i in range(0, len(ids), 500):          # SQLite caps an IN list's size
-            pub += db.execute(select(Tender.published_date, func.count())
-                              .where(Tender.id.in_(ids[i:i + 500]), Tender.published_date >= prev_start)
-                              .group_by(Tender.published_date)).all()
-        matched_days = _per_day(pub, start, days)
-        matched_prev = sum(_per_day(pub, prev_start, days))
+        matched_days = _per_day(d.published, start, days)
+        matched_prev = sum(_per_day(d.published, prev_start, days))
     total_days = _per_day(_published_per_day(db, start, today), start, days)
     if days > 30:
         total_days, matched_days = _weekly(total_days), _weekly(matched_days)

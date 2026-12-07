@@ -348,10 +348,14 @@ def list_tenders(
         "published_date": Tender.published_date.desc().nulls_last(),
         "first_seen_at": Tender.first_seen_at.desc(),
     }[sort]
-    # The total rides along on every row as a window count: one round trip
-    # instead of two. Only a page past the end has no row to carry it.
+    # The total rides along on every row: one round trip instead of two. As an
+    # uncorrelated subquery, which Postgres counts once; a window count() over()
+    # made it build every matching row before LIMIT could stop it (798 ms
+    # against 14 ms for the default listing of 66k open tenders).
+    # Only a page past the end has no row to carry it.
+    total_q = select(func.count()).select_from(Tender).where(*filters).scalar_subquery()
     rows = db.execute(
-        select(Tender, func.count().over())
+        select(Tender, total_q)
         .where(*filters).order_by(order, Tender.id).limit(limit).offset(offset)
     ).all()
     if rows:

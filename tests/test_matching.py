@@ -359,3 +359,26 @@ def test_badges_read_only_three_keys_and_never_hide(db):
     assert badges(db, co, [1, 2], [N(doc_type="turnover", confirmed=True)]) == {
         1: "not_eligible", 2: "check"}
     assert badges(db, co, [1], []) == {1: "check"}
+
+
+def test_prefilter_never_hides_a_match():
+    """sector_terms skips the regex when no alternative's leading literal is in
+    the title. The alternatives with optional or repeated parts are the ones a
+    wrong anchor would silently drop."""
+    from app.matching import _anchors, derive_states, sector_terms
+
+    assert sector_terms("medical_pharma", "Portable X-Ray unit") == {"x-ray"}
+    assert sector_terms("medical_pharma", "XRAY film") == {"xray"}
+    assert sector_terms("electrical_power", "33KV line") == {"kv"}
+    assert sector_terms("electrical_power", "Augmentation of S/S") == {"s/s"}
+    assert sector_terms("electrical_power", "Power  Plant upkeep") == {"power  plant"}
+    assert sector_terms("vehicle_hire", "Hiring of TATA407") == {"tata407"}
+    assert sector_terms("office_supplies", "Stationary items") == {"stationary"}
+    assert sector_terms("agriculture", "Fertiliser supply") == {"fertiliser"}
+    assert sector_terms("civil_construction", "Supply of laptops") == frozenset()
+    assert _anchors(r"x-?ray|power\s+(?:plant|supply)") == ("x", "power")
+    with pytest.raises(ValueError):
+        _anchors(r"kv|\s+ht")
+    assert derive_states("PWD MADHYA PRADESH", "road in tamil nadu") == {
+        "Madhya Pradesh", "Tamil Nadu"}
+    assert derive_districts("Office at INDORE", among=None) >= {"Indore"}

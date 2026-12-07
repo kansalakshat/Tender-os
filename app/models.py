@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, Numeric, String, Text,
-    UniqueConstraint,
+    UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -71,6 +71,11 @@ class Tender(Base):
         # this, deleting one tender scans the table to check nothing points at it,
         # and purging 5,335 rows ran for minutes. See migration 0008.
         Index("idx_tenders_duplicate_of", "duplicate_of"),
+        # One buyer's open tenders, and the match cache's staleness check and
+        # delta fetch. See migration 0018.
+        Index("idx_tenders_live_org", "organization",
+              postgresql_where=text("duplicate_of IS NULL")),
+        Index("idx_tenders_last_updated", "last_updated_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

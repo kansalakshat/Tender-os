@@ -99,6 +99,45 @@ SECTOR_PATTERNS: dict[str, tuple[str, str]] = {
 _COMPILED = {
     key: (label, re.compile(pat, re.I)) for key, (label, pat) in SECTOR_PATTERNS.items()
 }
+# The same patterns without re.I, for titles already lower-cased: every pattern
+# above is lower-case, and re.I case-folds every character it compares. Scoring
+# runs these on every open tender.
+_LOWER = {key: re.compile(pat) for key, (_label, pat) in SECTOR_PATTERNS.items()}
+
+
+def _anchors(pattern: str) -> tuple[str, ...]:
+    """The literal text each top-level alternative of a pattern must start with:
+    'x-?ray' -> 'x', r'\\bdrug' -> 'drug', r'power\\s+(?:plant|...)' -> 'power'.
+
+    A title containing none of them cannot match, and `in` is a C substring
+    search, so this rules out most titles before the regex runs at all.
+    """
+    alts, depth, cur = [], 0, ""
+    for ch in pattern:
+        if ch == "|" and depth == 0:
+            alts.append(cur)
+            cur = ""
+            continue
+        depth += (ch == "(") - (ch == ")")
+        cur += ch
+    alts.append(cur)
+    out = []
+    for alt in alts:
+        lit = ""
+        for ch in alt.removeprefix(r"\b"):
+            if ch in "?*{":          # the character before is optional
+                lit = lit[:-1]
+                break
+            if not (ch.isalnum() or ch in "-/"):
+                break
+            lit += ch
+        if not lit:
+            raise ValueError(f"alternative {alt!r} starts with no literal")
+        out.append(lit)
+    return tuple(out)
+
+
+_ANCHORS = {key: _anchors(pat) for key, (_label, pat) in SECTOR_PATTERNS.items()}
 
 SECTOR_LABELS = {key: label for key, (label, _) in SECTOR_PATTERNS.items()}
 
@@ -166,9 +205,10 @@ def sector_terms(sector: str, title: str | None) -> frozenset[str]:
     term frequencies, once to score and explain the row -- and the regex is the
     single most expensive thing in the request.
     """
-    return frozenset(
-        m.lower().strip() for m in _COMPILED[sector][1].findall(title or "") if m.strip()
-    )
+    low = (title or "").lower()
+    if not any(a in low for a in _ANCHORS[sector]):
+        return frozenset()
+    return frozenset(m.strip() for m in _LOWER[sector].findall(low) if m.strip())
 
 
 def build_idf(rows, sectors, keywords=()) -> dict[str, float]:
@@ -210,9 +250,15 @@ def term_informativeness(terms, idf) -> float:
     return max(idf.get(t, 1.0) for t in terms)
 
 
+# One pass for every state instead of 34 searches. No state name contains
+# another, so a single alternation finds exactly what the 34 did.
+_STATE_RE = re.compile(r"\b(" + "|".join(re.escape(s) for s in STATES) + r")\b", re.I)
+_STATE_OF = {s.lower(): s for s in STATES}
+
+
 def derive_states(*texts: str | None) -> set[str]:
     blob = " ".join(t for t in texts if t)
-    return {s for s in STATES if re.search(rf"\b{re.escape(s)}\b", blob, re.I)}
+    return {_STATE_OF[m.lower()] for m in _STATE_RE.findall(blob)}
 
 
 def _buyer_hits(wanted, *texts: str | None) -> list[str]:
@@ -235,18 +281,33 @@ def _district_re(district: str) -> re.Pattern:
     return re.compile(rf"\b(?:{names})\b", re.I)
 
 
+@lru_cache(maxsize=None)
+def _district_lower(district: str) -> tuple[str, ...]:
+    return tuple(n.lower() for n in district_names(district))
+
+
 def derive_districts(*texts: str | None, among=None) -> set[str]:
     """Word-bounded: bare containment would find 'Dhar' inside 'Dhariwal'.
 
     `among` limits the search to those districts. Matching passes the company's
     own few, because testing all ~770 on every candidate row is the difference
     between one regex and hundreds per tender.
+
+    Containment is still the first test: a name that is not in the text at all
+    cannot match word-bounded either, and the substring check rules out nearly
+    all ~770 at C speed. Every tender card runs this with among=None.
     """
     blob = " ".join(t for t in texts if t)
     if not blob.strip():
         return set()
+    low = blob.lower()
     return {d for d in (ALL_DISTRICTS if among is None else among)
-            if _district_re(d).search(blob)}
+            if any(n in low for n in _district_lower(d)) and _district_re(d).search(blob)}
+
+
+@lru_cache(maxsize=4096)
+def _keyword_re(kw: str) -> re.Pattern:
+    return re.compile(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])")
 
 
 def _keyword_hits(keywords, title: str) -> list[str]:
@@ -255,9 +316,9 @@ def _keyword_hits(keywords, title: str) -> list[str]:
     hits = []
     for kw in keywords or []:
         kw = (kw or "").strip().lower()
-        if not kw:
-            continue
-        if re.search(rf"(?<![a-z0-9]){re.escape(kw)}(?![a-z0-9])", low):
+        # The plain substring test first: it rules out nearly every title at C
+        # speed, and only a title that contains the word pays for the regex.
+        if kw and kw in low and _keyword_re(kw).search(low):
             hits.append(kw)
     return hits
 
@@ -357,14 +418,16 @@ def match_score(
     # Only the company's own sector patterns are tested. derive_sectors() runs all
     # 11 and then throws away the ones the company does not work in -- for a
     # single-sector profile that is eleven regexes per row to use one.
-    overlap = {
-        sec for sec in (profile.sectors or [])
-        if sec in _COMPILED and _COMPILED[sec][1].search(tender.title or "")
+    # sector_terms, not a second search: build_idf already ran it on this title,
+    # so this is a cache hit where a search was one more regex per row per sector.
+    # Per sector, not pooled: 'switchgear' explains an electrical match and must
+    # not be offered as the reason a maintenance sector matched as well.
+    per_sector = {
+        sec: terms for sec in (profile.sectors or [])
+        if sec in _COMPILED and (terms := sector_terms(sec, tender.title))
     }
+    overlap = set(per_sector)
     if overlap:
-        # Per sector, not pooled: 'switchgear' explains an electrical match and must
-        # not be offered as the reason a maintenance sector matched as well.
-        per_sector = {sec: sector_terms(sec, tender.title) for sec in overlap}
         all_terms = frozenset().union(*per_sector.values()) if per_sector else frozenset()
         score += (
             SECTOR_BASE
@@ -461,6 +524,7 @@ class MatchDigest:
     scored: tuple[tuple[int, tuple[str, ...], int], ...]   # score, reasons, id
     by_deadline: tuple[int, ...]                            # ids, soonest first
     buyers: tuple[tuple[str, int], ...]                     # name, count
+    published: tuple[tuple[date, int], ...] = ()            # day, matches published
 
 
 def _profile_stamp(profile) -> tuple:
@@ -495,7 +559,10 @@ def _corpus_stamp(db: Session) -> tuple:
 # candidate: 22k rows measured 150 s from here to us-east-1.
 _SCORE_COLUMNS = (Tender.id, Tender.title, Tender.organization, Tender.department,
                   Tender.estimated_value, Tender.status, Tender.deadline,
-                  Tender.duplicate_of)
+                  Tender.duplicate_of,
+                  # Not scored: the per-day charts count matches by it, which
+                  # took one IN (...) query per 500 matches when read back.
+                  Tender.published_date)
 # One copy of every biddable row's scoring columns, shared by every profile:
 # stamp (corpus stamp it reflects), gen (bumped on each full load), rows {id: row},
 # list (rows as a list), full_at (monotonic time of the last full load).
@@ -604,12 +671,15 @@ def match_digest(db: Session, profile, today: date | None = None,
     scored = _score_all(rows, profile, today, strict)
     horizon = today + timedelta(days=7)
     tally: dict[str, int] = {}
+    per_day: dict[date, int] = {}
     soon = 0
     for _s, _r, t in scored:
         if t.organization:
             tally[t.organization] = tally.get(t.organization, 0) + 1
         if t.deadline and t.deadline <= horizon:
             soon += 1
+        if t.published_date:
+            per_day[t.published_date] = per_day.get(t.published_date, 0) + 1
 
     digest = MatchDigest(
         total=len(scored),
@@ -621,6 +691,7 @@ def match_digest(db: Session, profile, today: date | None = None,
                    key=lambda x: (x[2].deadline, -x[0]))
         ),
         buyers=tuple(sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))),
+        published=tuple(sorted(per_day.items())),
     )
     if len(_DIGESTS) >= _DIGEST_MAX:
         _DIGESTS.clear()
@@ -654,17 +725,13 @@ def find_matches(
     The cheap, index-friendly filters (deadline, duplicate, status) run in SQL so
     Python only scores tenders that are actually biddable.
 
-    ponytail: two linear scans with a regex per sector per row, and the term
-    frequencies are recomputed per search rather than cached. Measured at ~8k rows
-    it is well under a second; caching the document frequencies on the `tenders`
-    table is the upgrade path if the corpus outgrows that.
+    Read from the same cached digest the pages use: scoring a 66k-row corpus
+    is seconds of regex, and this re-ran it on every API call.
     """
-    today = today or today_ist()
-    scored = _score_all(_candidates(db, today)[1], profile, today, strict)
-    if limit is not None:
-        scored = scored[:limit]
-    full = hydrate(db, [row.id for _s, _r, row in scored])
-    return [(sc, reasons, full[row.id]) for sc, reasons, row in scored if row.id in full]
+    d = match_digest(db, profile, today, strict)
+    scored = d.scored if limit is None else d.scored[:limit]
+    full = hydrate(db, [tid for _s, _r, tid in scored])
+    return [(sc, list(reasons), full[tid]) for sc, reasons, tid in scored if tid in full]
 
 
 def _score_all(candidates, profile, today: date, strict: set[str] | None) -> list:

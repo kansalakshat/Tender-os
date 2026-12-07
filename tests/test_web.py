@@ -178,6 +178,8 @@ def test_tender_page_shows_fit_duplicates_buyer_and_similar(client, session_fact
     assert "Same tender on other sources" in html and f'/t/{ids["twin"]}"' in html
     assert "More open tenders from this buyer (1)" in html and f'/t/{ids["b"]}"' in html
     assert "Other open tenders mentioning" in html and f'/t/{ids["c"]}"' in html
+    # Only "similar" is open, live and not this tender: a itself is not counted.
+    assert re.search(r"Other open tenders mentioning &#39;\w+&#39; \(1\)", html), html
     assert f'/t/{ids["d"]}"' not in html          # closed tenders are not suggested
     assert "class=fit" not in html                # anonymous: no profile to fit
 

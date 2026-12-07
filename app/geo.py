@@ -59,8 +59,11 @@ _PLACE: dict[str, tuple[str, str | None]] = {
 _PLACE.update({_st.lower(): (_st, None) for _st in STATES})
 del _owners
 # Longest first, so "West Godavari" wins over a shorter name inside it.
+# Matched against lower-cased text, without re.I: the names are lower-case
+# already, and case-folding every comparison across ~800 alternatives made this
+# 3x slower. It runs on every tender card.
 _ANY = re.compile(r"\b(" + "|".join(
-    re.escape(n) for n in sorted(_PLACE, key=len, reverse=True)) + r")\b", re.I)
+    re.escape(n) for n in sorted(_PLACE, key=len, reverse=True)) + r")\b")
 
 
 def _texts(t: Tender) -> tuple:
@@ -78,7 +81,7 @@ def place_of(t: Tender) -> tuple[str, str]:
     road between them, a transfer from one to the other) is put in neither. The
     city is the first named district of that state.
     """
-    hits = [_PLACE[m.group(1).lower()] for text in _texts(t) for m in _ANY.finditer(text or "")]
+    hits = [_PLACE[m.group(1)] for text in _texts(t) for m in _ANY.finditer((text or "").lower())]
     state = PORTAL_STATE.get(source_name(t), "")
     if not state:
         named = {st for st, d in hits if d is None} or {st for st, _d in hits}
