@@ -20,6 +20,7 @@ import os
 import platform
 import re
 from datetime import date, timedelta
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode
@@ -39,8 +40,8 @@ from . import activity, adminjobs, cppp_relay, oauth, security
 from .auth import current_user
 from .db import get_db, shared
 from .districts import DISTRICTS
-from .eligibility import REGISTRATIONS, badges, needs_check, verdict, verdict_label
-from .facts import links as tender_links, money, preview_facts, sources, tender_facts
+from .eligibility import REGISTRATIONS, badges, checklist, needs_check, verdict, verdict_label
+from .facts import links as tender_links, money, preview_facts, source_name, sources, tender_facts
 from .geo import PORTAL_STATE, place_of, state_clause, tender_states
 from .matching import (
     SECTOR_LABELS,
@@ -55,7 +56,7 @@ from .matching import (
     strict_set,
     STRICT_LABELS,
 )
-from .models import Company, CompanyDocument, ConnectorRun, SavedSearch, Source, Tender, User, WishlistItem, ist, today_ist
+from .models import Company, CompanyDocument, ConnectorRun, SavedSearch, Source, Tender, User, WishlistItem, ist, today_ist, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -259,6 +260,9 @@ _env.filters["ist"] = lambda dt: ist(dt).strftime("%d %b %H:%M IST")
 _env.globals["verdict_label"] = verdict_label
 _env.globals["timedelta_days"] = lambda n: timedelta(days=n)
 _env.filters["short_date"] = lambda d: f"{d.day} {d:%b %Y}" if d else ""
+# A naive-UTC timestamp's date and clock time in India: "8:00 am".
+_env.filters["ist_date"] = lambda dt: ist(dt).date()
+_env.filters["ist_time"] = lambda dt: ist(dt).strftime("%I:%M %p").lstrip("0").lower()
 
 
 def render(name: str, **context) -> str:
@@ -329,7 +333,7 @@ def robots() -> str:
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request, db: Session = Depends(get_db),
-         user: User | None = Depends(current_user)):
+         user: User | None = Depends(current_user), tab: str = "fit"):
     """The home page, whether or not you are signed in.
 
     It used to redirect straight to your matches once you had a profile, which
@@ -349,7 +353,7 @@ def home(request: Request, db: Session = Depends(get_db),
         target = "/admin" if admin_data.is_admin(user) else "/browse"
         return RedirectResponse(target, status_code=303)
     if profile is not None:
-        return _welcome_signed_in(db, profile)
+        return _welcome_signed_in(db, user, profile, tab)
     return _welcome(db)
 
 
@@ -377,24 +381,148 @@ def _figures(db: Session, today: date) -> dict:
     return shared(db, ("figures", today), 60, compute)
 
 
-def _welcome_signed_in(db: Session, company: Company) -> str:
-    """The home page for someone who has answered the questions."""
+# The signed-in home's three orderings of the same matches.
+HOME_TABS = {"fit": "Best fit", "soon": "Closing soon", "new": "New today"}
+HOME_MATCHES = 4
+
+# "Sharpen your matches": the answers that change what the matches say, in the
+# order the questionnaire asks them. Each is (label, answered?).
+SHARPEN = (
+    ("What you do, where you work",
+     lambda c: bool((c.sectors or c.keywords) and (c.states or c.districts))),
+    ("Contract size and EMD budget",
+     lambda c: c.max_project_value is not None and c.emd_budget is not None),
+    ("Annual turnover (unlocks eligibility checks)", lambda c: c.annual_turnover is not None),
+    ("Largest similar work done", lambda c: c.largest_similar_work is not None),
+    ("Years in business", lambda c: c.years_in_business is not None),
+    ("MSE, startup, OEM or dealer registration", lambda c: bool(c.registrations)),
+)
+
+
+def short_money(value) -> str:
+    """A tender value the way a card has room for it: Rs 19.53 L, Rs 1.06 Cr."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if n <= 0:
+        return ""
+    if n >= 1e7:
+        return f"\u20b9{n / 1e7:.2f} Cr"
+    if n >= 1e5:
+        return f"\u20b9{n / 1e5:.2f} L"
+    return f"\u20b9{n:,.0f}"
+
+
+_env.filters["short_money"] = short_money
+
+
+def real_buyer(name) -> str:
+    """The buyer's name, or "" for a portal's empty-cell placeholder."""
+    name = (name or "").strip()
+    return "" if name.upper() in {"", "-", "--", "NA", "N/A"} else name
+
+
+_env.filters["real_buyer"] = real_buyer
+
+
+def _greeting(now) -> str:
+    return ("Good morning" if 4 <= now.hour < 12 else
+            "Good afternoon" if 12 <= now.hour < 17 else "Good evening")
+
+
+def _chips(t: Tender, company: Company) -> list[tuple[str, str]]:
+    """Up to three eligibility checks for a card: (class, text). Checks drawn
+    from this tender's own data come first, then the general norms."""
+    items = sorted(checklist(t, company), key=lambda i: not i.from_tender)
+    return [("ok" if i.ok else "ask", ("\u2713 " if i.ok else "? ") + i.label)
+            for i in items[:3]]
+
+
+def _emd_of(t: Tender) -> Decimal | None:
+    raw = t.raw_payload if isinstance(t.raw_payload, dict) else {}
+    try:
+        v = Decimal(str(raw.get("emd_amount")))
+    except (ArithmeticError, ValueError, TypeError):
+        return None
+    return v if v.is_finite() and v > 0 else None
+
+
+def _welcome_signed_in(db: Session, user: User, company: Company, tab: str = "fit") -> str:
+    """The home page for someone who has answered the questions: today's
+    numbers, their best matches, their bids, this week's deadlines, what
+    would sharpen the matches, and who is buying."""
     today = today_ist()
+    tab = tab if tab in HOME_TABS else "fit"
     # Everything below comes from one cached digest, so a page load does not
-    # re-score the corpus. Only the six rows actually printed are fetched.
+    # re-score the corpus. Only the rows actually printed are fetched.
     d = match_digest(db, company, today)
     f = _figures(db, today)
+    per_day = dict(d.published)
+    new_today = per_day.get(today, 0)
+    new_before = per_day.get(today - timedelta(days=1), 0)
+
     score_of = {tid: sc for sc, _r, tid in d.scored}
-    soon_ids = list(d.by_deadline[:6])
-    rows_by_id = hydrate(db, soon_ids)
-    soon = [(rows_by_id[i], score_of.get(i, 0), needs_check(rows_by_id[i], company))
-            for i in soon_ids if i in rows_by_id]
-    short = company.name if len(company.name) <= 22 else company.name[:21] + "…"
+    if tab == "soon":
+        ids = list(d.by_deadline[:HOME_MATCHES])
+    else:
+        ids = [tid for _s, _r, tid in d.scored]
+        if tab == "new" and new_today:
+            # Published today, best first. Scoring rows carry no date, so read
+            # today's ids (a day's worth, not the whole match list) and keep
+            # the scored order.
+            fresh = set(db.scalars(select(Tender.id).where(Tender.published_date == today)))
+            ids = [i for i in ids if i in fresh]
+        elif tab == "new":
+            ids = []
+        ids = ids[:HOME_MATCHES]
+    rows_by_id = hydrate(db, ids)
+    regs = set(company.registrations or [])
+    matches = []
+    for i in ids:
+        t = rows_by_id.get(i)
+        if t is None:           # purged between scoring and this render
+            continue
+        where = place_of(t)
+        emd = _emd_of(t)
+        matches.append({
+            "t": t, "score": score_of.get(i, 0), "portal": source_name(t),
+            "place": where[0] or "", "new": t.published_date == today,
+            "chips": _chips(t, company),
+            "emd": emd, "emd_exempt": emd is not None and bool(regs & {"mse", "startup"}),
+            "days": (t.deadline - today).days if t.deadline else None,
+        })
+
+    # Saved and bidding, soonest first: the side panel and the week strip.
+    mine = db.execute(
+        select(Tender, WishlistItem.participating)
+        .join(WishlistItem, WishlistItem.tender_id == Tender.id)
+        .where(WishlistItem.user_id == user.id)
+        .order_by(Tender.deadline.asc().nulls_last(), WishlistItem.created_at.desc())
+    ).all()
+    saved_ids = {t.id for t, _p in mine}
+    live = [(t, p) for t, p in mine if t.deadline is None or t.deadline >= today]
+    bids = [t for t, p in live if p]
+    week = []
+    for n in range(7):
+        day = today + timedelta(days=n)
+        due = [(t, p) for t, p in live if t.deadline == day]
+        week.append({"day": day, "due": due, "bid": any(p for _t, p in due)})
+    week_due = [(w["day"], t, p) for w in week for t, p in w["due"]]
+
+    pct = profile_complete(company)
+    sharpen = [(label, test(company)) for label, test in SHARPEN]
+    missing = next((label for label, done in sharpen if not done), None)
+    now = ist(utcnow())
     return render(
         "home_signed_in.html", title=f"Home | {company.name}", company=company,
-        short=short, d=d, n_open=f["n_open"], n_soon=d.closing_within_7,
-        c_soon=f["n_soon"], n_sources=f["n_sources"], last=f["last"], soon=soon,
-        buyers=d.buyers[:8], today=today,
+        greeting=_greeting(now), last=f["last"], today=today, d=d,
+        new_today=new_today, new_change=new_today - new_before,
+        tab=tab, tabs=HOME_TABS, matches=matches, saved_ids=saved_ids,
+        n_saved=len(mine), n_bids=sum(1 for _t, p in mine if p),
+        bids=bids[:3], week=week, week_due=week_due[:4],
+        pct=pct, missing=missing, sharpen=sharpen,
+        buyers=[(n, c) for n, c in d.buyers if real_buyer(n)][:4],
     )
 
 

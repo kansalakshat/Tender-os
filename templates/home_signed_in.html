@@ -1,58 +1,110 @@
 {% extends "base.html" %}
-{% from "_macros.html" import row, buyer_grid %}
-{#- The home page for someone who has answered the questions. Everything on it is
-    their own result set: the notices closing soonest are their matches re-sorted
-    by deadline, and the buyer index counts only buyers in those matches. #}
-{% block hero %}<section class=hero><div class=wrap><div class=heroTop>
-<div>
- <p class=eyebrow><span class=badge>AI Smart Bidding</span>
- Signed in as {{ company.name }}{% if last %} &middot; collected {{ last.strftime('%d %b') }}{% endif %}</p>
- <h1>Tenders that<br>fit <span class=grad-text>{{ short }}</span></h1>
-</div>
- <p class=bignum><b>{{ d.total|num }}</b><em>Matches for you</em></p>
-</div>
-<div class=heroCopy>
- <p class=lede>AI-scored against the answers you gave.
- {% if n_soon %}{{ n_soon|num }} of them close within seven days.{% else %}None of them close in the next seven days.{% endif %} Drawn from
- <b>{{ n_open|num }}</b> tenders tracked across {{ n_sources }} official portals.</p>
- <div>
-  <form class=search action="/browse" method=get>
-   <label class=sr for=hq>Search tender titles</label>
-   <input id=hq name=q autocomplete=off spellcheck=false
-      placeholder="Search all {{ n_open|num }} notices&hellip;">
-   <button>{{ icon('magnifying-glass') }}Search</button>
-  </form>
-  <p class=hint>Not the right things? <a class=nowrap href="/profile">Edit your
-  answers{{ icon('arrow-up-right') }}</a></p>
+{% from "_macros.html" import logo %}
+{#- The home page for someone who has answered the questions: today's numbers,
+    the best matches in three orders, their bids, this week's deadlines, what
+    would sharpen the matches, and the buyers behind them. Every figure is
+    their own result set or their own saves. -#}
+{%- set short = company.name if company.name|length <= 24 else company.name[:23] ~ '…' -%}
+{%- set p5 = (pct / 5)|round|int * 5 -%}
+{% block body %}<section class=hin><div class=wrap>
+
+<section class=hinhero aria-labelledby=hinhi>
+ <div class=hinhello>
+  <p class=hindate>{{ today.strftime('%A') }}, {{ today.day }} {{ today.strftime('%B') }}{% if last %} &middot; tenders collected {{ 'today' if last|ist_date == today else last|ist_date|short_date }} at {{ last|ist_time }}{% endif %}</p>
+  <h1 id=hinhi>{{ greeting }}, {{ short }}</h1>
+  <p class=hinlede>{% if new_today %}<b>{{ new_today|num }} new tender{{ '' if new_today == 1 else 's' }}</b> {{ 'fits' if new_today == 1 else 'fit' }} {{ short }} today.{% else %}No new matching tenders today yet.{% endif %}
+  {% if d.closing_within_7 %}<b>{{ d.closing_within_7|num }}</b> of your matches close{{ 's' if d.closing_within_7 == 1 else '' }} this week.{% else %}None of your matches close this week.{% endif %}</p>
+  <p class=hinacts><a class="hinbtn solid" href="/matches">See today's matches</a><a class="hinbtn line" href="/dashboard">Open my dashboard</a></p>
  </div>
-</div>
-<dl class="stats big">
- <div><dt>Tenders tracked</dt><dd>{{ n_open|num }}</dd></div>
- <div><dt>Closing this week</dt><dd>{{ c_soon|num }}</dd></div>
- <div class=mine><dt>Matched to you</dt><dd>{{ d.total|num }}</dd></div>
- <div class=mine><dt>Yours closing in 7 days</dt><dd>{{ n_soon|num }}</dd></div>
-</dl>
-</div></section>{% endblock %}
+ <a class=hinprof href="/profile">
+  <span class="ring p{{ p5 }}" aria-hidden=true><b>{{ pct }}%</b></span>
+  <span><b>Profile {{ pct }}% complete</b>
+  {%- if missing %}<span>Next: {{ missing }}.</span><em>Complete profile &rarr;</em>
+  {%- else %}<span>Every answer is in. Edit them any time.</span><em>Edit answers &rarr;</em>{% endif %}</span>
+ </a>
+</section>
 
-{% block body %}<section class=sec><div class=wrap>
-<div class="secHead reveal">
- <h2>Closing soonest for you</h2>
- <p class=kicker>{{ n_soon|num }} of your matches close within seven days</p>
+<section class=hinkpis aria-label="Your numbers">
+ <a href="/matches" class="hinkpi g">{{ icon('star') }}<span><span>New matches today</span><b>{{ new_today|num }}</b>
+  <em class="{{ 'up' if new_change > 0 else 'flat' }}">{% if new_change > 0 %}+{{ new_change }} vs yesterday{% elif new_change < 0 %}{{ -new_change }} fewer than yesterday{% else %}same as yesterday{% endif %}</em></span></a>
+ <a href="/matches" class="hinkpi b">{{ icon('stack-simple') }}<span><span>All your matches</span><b>{{ d.total|num }}</b><em>open now</em></span></a>
+ <a href="/matches" class="hinkpi o">{{ icon('clock-countdown') }}<span><span>Closing in 7 days</span><b>{{ d.closing_within_7|num }}</b><em>yours</em></span></a>
+ <a href="/dashboard#saved" class="hinkpi v">{{ icon('heart') }}<span><span>Saved &middot; Ready to fill</span><b>{{ n_saved - n_bids }} &middot; {{ n_bids }}</b><em>on dashboard</em></span></a>
+</section>
+
+<div class=hingrid>
+<section class="hincard hinmatches" id=top aria-labelledby=hintop>
+ <div class=hinhead>
+  <div><h2 id=hintop>Today's top matches</h2><p>Scored against your answers &middot; {{ tabs[tab]|lower }} first</p></div>
+  <nav class=hintabs aria-label="Order matches">
+   {%- for key, label in tabs.items() %}<a href="/?tab={{ key }}#top"{% if key == tab %} aria-current=true{% endif %}>{{ label }}</a>{% endfor -%}
+  </nav>
+ </div>
+ {%- if matches %}
+ <ol class=hinlist>
+ {%- for m in matches %}{% set t = m.t %}
+  <li class=hinm>
+   <span class="hinscore {{ 'hi' if m.score >= 70 else 'mid' if m.score >= 40 else 'lo' }}"><b>{{ m.score }}</b><small>{{ 'Strong' if m.score >= 70 else 'Good' if m.score >= 40 else 'Fair' }}</small></span>
+   <div class=hinmain>
+    <p class=hintags>{% if m.portal %}<span class=hinsrc>{{ m.portal }}</span>{% endif %}{% if m.place %}<span>{{ m.place }}</span>{% endif %}{% if m.new %}<span class=hinnew>New today</span>{% endif %}</p>
+    <a class=hintitle href="/t/{{ t.id }}">{{ t.title }}</a>
+    <p class=hinorg>{{ t.organization|real_buyer or 'Unnamed buyer' }}</p>
+    {%- if m.chips %}<p class=hinchips>{% for cls, text in m.chips %}<span class={{ cls }}>{{ text }}</span>{% endfor %}</p>{% endif %}
+   </div>
+   <div class=hinside>
+    {%- set v = t.estimated_value|short_money %}
+    <b>{{ v or 'Value not published' }}</b>
+    {%- if m.emd %}<span>EMD {{ m.emd|short_money }}{% if m.emd_exempt %} (MSE exempt){% endif %}</span>{% endif %}
+    {%- if m.days is not none %}<span class="hindue{{ ' hot' if m.days <= 7 else '' }}">{{ 'Closes today' if m.days == 0 else 'Closes in 1 day' if m.days == 1 else 'Closes in %d days'|format(m.days) }}</span>{% endif %}
+    <span class=hinbtns>
+     <button class=hinsave type=button data-save="{{ t.id }}" aria-pressed="{{ 'true' if t.id in saved_ids else 'false' }}" aria-label="Save tender" title="Save tender">{{ icon('heart') }}</button>
+     <a class=hinopen href="/t/{{ t.id }}">Open</a>
+    </span>
+   </div>
+  </li>
+ {%- endfor %}
+ </ol>
+ {%- else %}<div class=empty><p>
+  {%- if tab == 'new' %}None of today's new tenders match your answers yet. <a href="/?tab=fit#top">See your best matches</a>.
+  {%- else %}Nothing matches your answers yet. Broaden the sectors, drop a state, or lower the preparation days on your <a href="/profile">answers</a>.{% endif %}</p></div>{% endif %}
+ {%- if d.total %}<a class=hinmore href="/matches">See all {{ d.total|num }} matches &rarr;</a>{% endif %}
+</section>
+
+<aside class=hinaside>
+ <section class=hincard aria-labelledby=hinbids>
+  <div class=hinsub><h2 id=hinbids>Bids in progress</h2><a href="/dashboard#bidding">Dashboard &rarr;</a></div>
+  {%- if bids %}<ul class=hinbids>{% for t in bids %}{% set n = (t.deadline - today).days if t.deadline else none %}
+   <li><a href="/t/{{ t.id }}"><b>{{ t.title }}</b>{% if n is not none %}<em class="{{ 'hot' if n <= 3 else '' }}">{{ 'today' if n == 0 else '%d day%s'|format(n, '' if n == 1 else 's') }}</em>{% endif %}</a>
+   <span>{{ t.organization|real_buyer or 'Unnamed buyer' }}{% if t.deadline %} &middot; closes {{ t.deadline|short_date }}{% endif %}</span></li>{% endfor %}</ul>
+  {%- else %}<p class=hinnone>None yet. Open a tender and press <b>Ready to fill this tender</b> to track it here.</p>{% endif %}
+ </section>
+
+ <section class=hincard aria-labelledby=hinweek>
+  <h2 id=hinweek>Your deadlines this week</h2>
+  <ol class=hinweek>{% for w in week %}
+   <li class="{{ 'today' if loop.first else 'bid' if w.bid else 'due' if w.due else '' }}"><span>{{ w.day.strftime('%a') }}</span><b>{{ w.day.day }}</b><i>{{ '•' if w.due else '' }}</i>
+   {%- if w.due %}<span class=sr>{{ w.due|length }} closing</span>{% endif %}</li>{% endfor %}</ol>
+  {%- if week_due %}<ul class=hinweeklist>{% for day, t, bidding in week_due %}
+   <li><b>{{ day.strftime('%a') }} {{ day.day }}:</b> <a href="/t/{{ t.id }}">{{ t.title|truncate(70, true, "…", 0) }}</a>{% if bidding %} (your bid){% endif %}</li>{% endfor %}</ul>
+  {%- else %}<p class=hinnone>Nothing you saved closes this week.</p>{% endif %}
+ </section>
+
+ <section class=hincard aria-labelledby=hinsharp>
+  <h2 id=hinsharp>Sharpen your matches</h2>
+  <ol class=hinsharp>{% for label, done in sharpen %}
+   <li class="{{ 'done' if done else '' }}"><span aria-hidden=true>{{ '✓' if done else loop.index }}</span>{{ label }}{% if done %}<span class=sr> (done)</span>{% endif %}</li>{% endfor %}</ol>
+  <p class=hinsharpacts><a class="hinbtn line dark" href="/profile/documents">Upload documents</a>{% if missing %}<a href="/profile">Edit answers &rarr;</a>{% endif %}</p>
+ </section>
+</aside>
 </div>
-{% if soon %}<div class="panel reveal"><h2><span class=lbl>{{ icon('clock-countdown') }}Your matches, by deadline</span><span>{{ d.total|num }} scored</span></h2><ol class=rows>
-{%- for t, score, check in soon -%}
-{%- set gutter, rank = days_left(t.deadline, today) -%}
-{{ row(gutter, rank, t, ["Score %d"|format(score)] + (["check eligibility"] if check else [])) }}
-{%- endfor -%}
-</ol><a class=more href="/matches">See all your matches{{ icon('arrow-right') }}</a></div>
-{%- else %}<div class="empty reveal"><p>Nothing matches your answers yet. Broaden the sectors, drop a state, or lower the preparation days on your <a href="/profile">answers</a>.</p></div>{% endif %}
+
+{%- if buyers %}
+<section class="hincard hinbuyers" aria-labelledby=hinbuy>
+ <div class=hinhead><div><h2 id=hinbuy>Who is buying what you do</h2><p>Buyers behind your matches, with their open tenders</p></div><a class=hinall href="/buyers">All buyers &rarr;</a></div>
+ <ul>{% for name, n in buyers %}<li><a href="/buyer?name={{ name|urlquote }}">{{ logo(name) }}<span><b>{{ name }}</b><span>{{ n|num }} open for you</span></span></a></li>{% endfor %}</ul>
+</section>
+{%- endif %}
+
 </div></section>
-
-<section class=sec><div class=wrap>
-<div class="secHead reveal">
- <h2>Who is buying</h2>
- <p class=kicker>The buyers behind your matches</p>
-</div>
-<p class="hint reveal">Counted across your matches only, not the whole corpus.</p>
-{{ buyer_grid(buyers) }}
-</div></section>{% include "_caps.html" %}{% endblock %}
+<script defer src="{{ asset('js/homein.js') }}"></script>
+{% endblock %}

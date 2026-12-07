@@ -71,14 +71,6 @@
   <div class=rside><div class=b></div><div class=b></div></div></li>
 {%- endmacro %}
 
-{#- Buyers, numbered like an index. Each opens that buyer's own page. -#}
-{% macro buyer_grid(buyers) -%}
-<ul class=buyerGrid>
-{%- for name, n in buyers %}<li class=reveal><a href="/buyer?name={{ name|urlquote }}"><span>{{ name }}</span><b>{{ n|num }}</b></a></li>{% endfor -%}
-</ul>
-{%- endmacro %}
-
-
 {#- A buyer's logo: its file in static/logos when there is one, else a
     monogram tile. -#}
 {% macro logo(name, cls="") -%}
