@@ -249,12 +249,12 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
         mine = getattr(company, "years_in_business", None)
         if mine is None:
             unknown = True
-            items.append(Item(False, "Years of experience", f"The bid asks for {years:g} "
+            items.append(Item(False, "Years of experience", f"The bid asks for {int(years) if years == int(years) else years} "
                               "years of past experience. Add your years in business.", True))
         else:
             ok = mine >= years
             failed |= not ok
-            items.append(Item(ok, "Years of experience", f"The bid asks for {years:g} "
+            items.append(Item(ok, "Years of experience", f"The bid asks for {int(years) if years == int(years) else years} "
                               f"years. Yours: {mine}.", True))
 
     have = {getattr(d, "doc_type", None) for d in documents or []
@@ -265,10 +265,6 @@ def verdict(tender, company, documents) -> tuple[str, list[Item], list[str]]:
         printed = True
         missing = [str(x) for x in required if isinstance(x, str)
                    and _doc_type_for(x) not in have]
-    if missing:
-        items.append(Item(False, "Documents to have ready",
-                          "The bid asks for: " + ", ".join(missing) + ".", True))
-
     if failed:
         return "not_eligible", items, missing
     clear = printed and not unknown and not missing and \
