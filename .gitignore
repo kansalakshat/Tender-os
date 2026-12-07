@@ -68,3 +68,6 @@ CLAUDE.md
 
 # /team worker task files, one per worktree
 .team-task.md
+
+# Stray full copy of this repo, with its own .env files. Never commit it.
+/tender/
