@@ -537,7 +537,7 @@ def test_public_json_is_edge_cached_and_personal_pages_are_not(client):
 
 def test_robots_keeps_crawlers_off_the_expensive_urls(client):
     body = client.get("/robots.txt").text
-    for path in ["/tenders", "/t/*/extras", "/buyer?*page=", "/admin"]:
+    for path in ["/tenders", "/t/*/extras", "/t/*/past-bids", "/buyer?*page=", "/admin"]:
         assert f"Disallow: {path}\n" in body
     assert "Disallow: /t/\n" not in body, "tender pages stay indexable"
     assert "User-agent: GPTBot\n" in body
