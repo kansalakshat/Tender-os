@@ -2,7 +2,7 @@
 {#- Competitors: what the section will show, while it is being built. No bid
     data on this page: CONTRACT.md allows bid history only as the tender page's
     panel until the owner says otherwise. The work tiles are real: each opens
-    the open tenders for that work. -#}
+    the kinds of work the section will cover. -#}
 {% block body %}<section class=cp><div class=wrap>
 
 <section class=cphero aria-labelledby=cph>
@@ -10,7 +10,7 @@
   <p class=cpkick>Competitors <span class=cpsoon>Coming soon</span></p>
   <h1 id=cph>Know who you are bidding against</h1>
   <p class=cplede>See which companies win the tenders in your line of work, how often they bid, and what they win.
-   We are building it now. Meanwhile, pick your work below to see its open tenders.</p>
+   We are building it now, for every kind of work below.</p>
  </div>
  <span class=cpgrid aria-hidden=true>{% for c in ('a','b','a','b','g','b','a','b','a') %}<i class={{ c }}></i>{% endfor %}</span>
 </section>
@@ -19,9 +19,9 @@
  <h2 id=cpw>By work</h2>
  <p class=cpsub>Choose the work you bid on. Each one will get its own list of top companies.</p>
  <ul class=cpworks>
-  {%- for hi, en, q, d in WORKS %}
-  <li><a href="/browse?q={{ q|urlquote }}"><span class=cpic><svg viewBox="0 0 24 24" aria-hidden=true focusable=false><path d="{{ d }}"/></svg></span>
-   <span><span lang=hi>{{ hi }}</span><b>{{ en }}</b></span></a></li>{% endfor %}
+  {%- for hi, en, d in works %}
+  <li><span class=cpic><svg viewBox="0 0 24 24" aria-hidden=true focusable=false><path d="{{ d }}"/></svg></span>
+   <span><span lang=hi>{{ hi }}</span><b>{{ en }}</b></span></li>{% endfor %}
  </ul>
 </section>
 

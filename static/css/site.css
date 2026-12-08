@@ -1988,11 +1988,8 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 .cpic{flex:none;display:grid;place-items:center;width:2.5rem;height:2.5rem;border-radius:12px;background:var(--hb-soft);color:var(--hb)}
 .cpic svg{width:1.25rem;height:1.25rem;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .cpworks{display:grid;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr));gap:.75rem;margin:1.1rem 0 0;padding:0;list-style:none}
-.cpworks a{display:flex;align-items:center;gap:.75rem;height:100%;padding:.85rem 1rem;border:1px solid var(--hline);border-radius:16px;background:var(--panel);color:var(--hnavy)}
-.cpworks a:hover{border-color:var(--hb);background:var(--hb-soft)}
-.cpworks a:hover .cpic{background:var(--hb);color:#fff}
-:root[data-theme=dark] .cpworks a:hover .cpic{color:#0E1520}
-.cpworks a>span:last-child{display:grid;line-height:1.3;min-width:0}
+.cpworks li{display:flex;align-items:center;gap:.75rem;height:100%;padding:.85rem 1rem;border:1px solid var(--hline);border-radius:16px;background:var(--panel);color:var(--hnavy)}
+.cpworks li>span:last-child{display:grid;line-height:1.3;min-width:0}
 .cpworks [lang=hi]{font-size:.8rem;color:var(--muted)}
 .cpworks b{font-size:.95rem}
 .cpnext{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:1.25rem}

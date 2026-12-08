@@ -277,6 +277,19 @@ WORKS = (
     ("जनशक्ति", "Manpower", "Manpower", "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21c0-4 2.7-7 6-7s6 3 6 7M7 8h10"),
 )
 _env.globals["WORKS"] = WORKS
+# More kinds of work the Competitors page lists after those: (Hindi, English, icon path).
+MORE_WORKS = (
+    ("रेलवे", "Railways", "M7 3h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM5 10h14M9 19l-2 2M15 19l2 2M8.5 13h.01M15.5 13h.01"),
+    ("रक्षा", "Defence", "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"),
+    ("परामर्श", "Consultancy", "M4 5h16v10H8l-4 4zM8 9h8M8 12h5"),
+    ("सुरक्षा सेवाएँ", "Security services", "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4"),
+    ("सफ़ाई", "Cleaning and housekeeping", "M14 3l-4 9M7 12h10l2 9H5zM9 16v2M12 16v2M15 16v2"),
+    ("वाहन", "Vehicles and transport", "M3 13l2-6h14l2 6v5h-2M3 13v5h2M3 13h18M7 18a2 2 0 1 0 4 0M13 18a2 2 0 1 0 4 0"),
+    ("छपाई व स्टेशनरी", "Printing and stationery", "M7 8V3h10v5M5 8h14a2 2 0 0 1 2 2v6h-4M3 16v-6a2 2 0 0 1 2-2M7 14h10v7H7z"),
+    ("दूरसंचार", "Telecom and networking", "M12 20v-9M8.5 7.5a5 5 0 0 1 7 0M5.6 4.6a9 9 0 0 1 12.8 0M10 20h4"),
+)
+# Every kind of work the Competitors page lists: (Hindi, English, icon path).
+COMPETITOR_WORKS = tuple((hi, en, d) for hi, en, _q, d in WORKS) + MORE_WORKS
 _env.filters["short_date"] = lambda d: f"{d.day} {d:%b %Y}" if d else ""
 # A naive-UTC timestamp's date and clock time in India: "8:00 am".
 _env.filters["ist_date"] = lambda dt: ist(dt).date()
@@ -806,9 +819,9 @@ _env.globals["demo_video"] = os.environ.get("DEMO_VIDEO_URL", "")
 @router.get("/competitors", response_class=HTMLResponse)
 def competitors() -> str:
     """The Competitors section while it is being built: what it will show,
-    and the kinds of work, each opening its open tenders. No bid data here:
+    and the kinds of work it will cover. No bid data here:
     CONTRACT.md keeps bid history to the tender page's panel for now."""
-    return render("competitors.html", title="Competitors | Tenderleo")
+    return render("competitors.html", title="Competitors | Tenderleo", works=COMPETITOR_WORKS)
 
 
 @router.get("/about", response_class=HTMLResponse)

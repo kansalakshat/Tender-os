@@ -1,12 +1,12 @@
 """The Competitors page while the section is being built: what it will show,
-and the kinds of work, each opening its open tenders. It must carry no bid data
+and the kinds of work it will cover (plain tiles, not links). It must carry no bid data
 (CONTRACT.md keeps bid history to the tender page's panel)."""
 import re
 
 from fastapi.testclient import TestClient
 
 from app.api import app, get_db
-from app.web import WORKS
+from app.web import COMPETITOR_WORKS, WORKS
 
 
 def _page():
@@ -25,12 +25,15 @@ def test_competitors_page_opens_for_everyone():
         assert h in html, h
 
 
-def test_every_kind_of_work_opens_its_open_tenders():
+def test_every_kind_of_work_is_listed_and_none_is_a_link():
     html = _page()
-    tiles = re.findall(r'<li><a href="/browse\?q=([^"]+)">', html)
-    assert len(tiles) == len(WORKS) == 12
-    for hi, en, q, _d in WORKS:
-        assert f"<span lang=hi>{hi}</span><b>{en}</b>" in html, en
+    tiles = html[html.index("<ul class=cpworks>"):html.index("</ul>", html.index("<ul class=cpworks>"))]
+    assert tiles.count("<li>") == len(COMPETITOR_WORKS) == 20
+    assert "<a " not in tiles and "href=" not in tiles
+    for hi, en, _d in COMPETITOR_WORKS:
+        assert f"<span lang=hi>{hi}</span><b>{en}</b>" in tiles, en
+    # the twelve from the home page come first, in the same order
+    assert [en for _h, en, _d in COMPETITOR_WORKS[:12]] == [en for _h, en, _q, _d in WORKS]
 
 
 def test_hindi_only_on_the_work_tiles():
