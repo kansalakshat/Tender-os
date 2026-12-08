@@ -2031,6 +2031,7 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 
 /* --- Trends (templates/trends.html) ---------------------------------------- */
 .tr{padding:1.75rem 0 0}
+.trpanel{border-radius:24px}
 .tr a{text-decoration:none}
 .trhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:1rem 1.5rem}
 .trkick{margin:0;font-size:.82rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--hb)}
