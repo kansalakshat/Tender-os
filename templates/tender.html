@@ -100,6 +100,26 @@
     {%- if opening %}<div><dt>Bid Opening</dt><dd>{{ opening }}</dd></div>{% endif %}
    </dl>
   </div>
+  {%- if tmap %}
+  {#- Where the work is: the tender's state on the India map, its neighbours
+      named, a pin on the district when the tender names one we can place. -#}
+  <figure class=txmap>
+   <div class=txmapbox>
+    <svg viewBox="{{ tmap.view }}" role=img focusable=false
+         aria-label="Map of {{ tmap.state }}{% if tmap.city %}, with {{ tmap.city }} district marked{% endif %}">
+     {%- set fx0, fy0, fw, fh = tmap.frame %}
+     <rect class=sea x="{{ fx0 }}" y="{{ fy0 }}" width="{{ fw }}" height="{{ fh }}"/>
+     {%- for name, d, on in tmap.shapes %}<path class="{{ 'on' if on else 'st' }}" d="{{ d }}"/>{% endfor %}
+     {%- for name, x, y, main in tmap.labels %}<text x="{{ x }}" y="{{ y }}" font-size="{{ tmap.font }}" text-anchor=middle{% if main %} class=main{% endif %}>{{ name }}</text>{% endfor %}
+     {%- if tmap.pin %}{% set px, py, ps = tmap.pin %}
+     <g class=pin transform="translate({{ px }} {{ py }}) scale({{ ps }})"><ellipse class=halo cx=0 cy=0 rx=9 ry=4 /><path d="M0 0C-1-6-8-10-8-16a8 8 0 0 1 16 0c0 6-7 10-8 16z"/><circle cx=0 cy=-16 r=3.2 /></g>
+     {%- endif %}
+    </svg>
+    <figcaption>{{ icon('map-pin') }}<span>{% if city %}<b>{{ city }},</b> {% endif %}{{ state }}</span></figcaption>
+   </div>
+   <p class=txmapsrc>{% if tmap.city %}District marked from the tender text{% else %}State from the tender text{% endif %} &middot; map data <a href="https://github.com/datameet/maps" target=_blank rel="noopener noreferrer">DataMeet</a>, CC BY 4.0</p>
+  </figure>
+  {%- else %}
   {#- A drawing, not a photo of the real office. -#}
   <svg class=txart viewBox="0 0 320 220" aria-hidden=true focusable=false>
    <rect class=sky x="0" y="0" width="320" height="220" rx="16"/>
@@ -112,6 +132,7 @@
    <rect x="168" y="120" width="12" height="52"/><rect x="194" y="120" width="12" height="52"/><rect x="220" y="120" width="12" height="52"/></g>
    <rect class=wall x="70" y="172" width="180" height="8"/><rect class=step x="60" y="180" width="200" height="6"/>
   </svg>
+  {%- endif %}
  </div>
 
  <div class=txgrid2>

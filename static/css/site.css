@@ -1162,6 +1162,32 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .txart .dome{fill:#E2E8F0;stroke:#94A3B8;stroke-width:1.2}.txart .flag{fill:none;stroke:#1A5FE0;stroke-width:2}
 .txart .col rect{fill:#fff;stroke:#94A3B8;stroke-width:1.2}.txart .step{fill:#CBD5E1}
 :root[data-theme=dark] .txart .sky{fill:#1D2A3A}:root[data-theme=dark] .txart .cloud{fill:#2E3A4C}:root[data-theme=dark] .txart .lawn{fill:#24344A}
+/* The tender's place on the India map (app/tendermap.py) */
+.txmap{margin:0}
+.txmapbox{position:relative;overflow:hidden;border-radius:16px;border:1px solid var(--stone)}
+.txmapbox svg{display:block;width:100%;height:auto}
+.txmap .sea{fill:#E6EFFB}
+.txmap path{vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.txmap path.st{fill:#F5F8FD;stroke:#A9C1E0;stroke-width:1}
+.txmap path.on{fill:#A9C8F0;stroke:#2F6FD0;stroke-width:1.6}
+.txmap text{fill:#5B6B82;font-family:inherit;font-weight:500;paint-order:stroke;stroke:#F5F8FD;stroke-width:3px;stroke-linejoin:round}
+.txmap text.main{fill:#1E3A5F;font-weight:700;stroke:#A9C8F0}
+.txmap .pin path{fill:#2563EB;stroke:#fff;stroke-width:1.5}
+.txmap .pin circle{fill:#fff}
+.txmap .pin .halo{fill:rgba(37,99,235,.25)}
+.txmapbox figcaption{position:absolute;top:.75rem;right:.75rem;max-width:calc(100% - 1.5rem);display:flex;align-items:flex-start;gap:.4rem;
+  padding:.5rem .75rem;border:1px solid var(--stone);border-radius:12px;background:var(--panel);color:var(--ink);
+  font-size:.88rem;line-height:1.35;box-shadow:0 6px 18px rgba(15,39,71,.12)}
+.txmapbox figcaption .i{flex:none;width:1rem;height:1rem;margin-top:.1rem;color:#2563EB}
+.txmapsrc{margin:.4rem 0 0;font-size:.72rem;color:var(--faint);text-align:right}
+.txmapsrc a{color:inherit;text-decoration:underline}
+:root[data-theme=dark] .txmap .sea{fill:#152131}
+:root[data-theme=dark] .txmap path.st{fill:#1F2D40;stroke:#3A4F6B}
+:root[data-theme=dark] .txmap path.on{fill:#2B5390;stroke:#79A8EC}
+:root[data-theme=dark] .txmap text{fill:#AFC0D6;stroke:#1F2D40}
+:root[data-theme=dark] .txmap text.main{fill:#fff;stroke:#2B5390}
+:root[data-theme=dark] .txmap .pin path{fill:#5B9BFF;stroke:#0E1520}
+:root[data-theme=dark] .txmap .pin circle{fill:#fff}
 .txgrid2{display:grid;gap:1.25rem;margin:1.25rem 0 0}
 @media (min-width:56rem){.txgrid2{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .txcard{padding:1.1rem 1.25rem;border:1px solid var(--hline);border-radius:16px;background:var(--panel)}
