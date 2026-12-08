@@ -816,6 +816,93 @@ _env.globals["demo"] = DEMO_URL
 _env.globals["demo_video"] = os.environ.get("DEMO_VIDEO_URL", "")
 
 
+# Trends: the two lists of top tenders, as ?tab= on /trends.
+TREND_TABS = {"new": "Biggest new this week", "closing": "Big ones closing soon"}
+TREND_TOP = 5
+
+
+def _trends(db: Session, today: date) -> dict:
+    """The Trends page's figures, all from the tenders we hold: counts only
+    (one bad value on one tender cannot skew them), and the top tenders by
+    their own stated value. Shared by every visitor for ten minutes."""
+    def compute(db):
+        week = today - timedelta(days=6)
+        live = Tender.duplicate_of.is_(None)
+        new_today, new_last_week, new_week, closing = db.execute(select(
+            select(func.count()).where(live, Tender.published_date == today).scalar_subquery(),
+            select(func.count()).where(live, Tender.published_date == today - timedelta(days=7))
+            .scalar_subquery(),
+            select(func.count()).where(live, Tender.published_date >= week,
+                                       Tender.published_date <= today).scalar_subquery(),
+            select(func.count()).where(live, Tender.deadline.between(today, today + timedelta(7)))
+            .scalar_subquery(),
+        )).one()
+
+        # Kinds of work new this week, by the same title search Browse runs.
+        row = db.execute(select(*[
+            func.coalesce(func.sum(case((Tender.title.ilike(f"%{q}%"), 1), else_=0)), 0)
+            for _hi, _en, q, _d in WORKS
+        ]).where(live, Tender.published_date >= week, Tender.published_date <= today)).one()
+        works = sorted(((en, q, int(n)) for (_hi, en, q, _d), n in zip(WORKS, row) if n),
+                       key=lambda w: -w[2])
+
+        # States new this week, by the same rule as the home page's state
+        # counts: tenders.states when it was worked out on saving, else
+        # worked out here from the tender's own words.
+        per_state: dict[str, int] = {}
+        def add(states: str, n: int) -> None:
+            for st in states.strip("|").split("|"):
+                if st in STATES:
+                    per_state[st] = per_state.get(st, 0) + n
+        this_week = (live, Tender.published_date >= week, Tender.published_date <= today)
+        pending = False
+        for states, n in db.execute(select(Tender.states, func.count())
+                                    .where(*this_week).group_by(Tender.states)):
+            if states is None:
+                pending = True
+            else:
+                add(states, n)
+        if pending:
+            names = {r.id: r.name for r in sources(db).values()}
+            for src, *texts in db.execute(
+                    select(Tender.source_id, Tender.title, Tender.organization, Tender.department,
+                           Tender.raw_payload["office"].as_string(),
+                           Tender.raw_payload["organisation_chain"].as_string())
+                    .where(Tender.states.is_(None), *this_week)):
+                add(tender_states(names.get(src), *texts), 1)
+        week_states = sorted(per_state.items(), key=lambda kv: -kv[1])
+
+        valued = (live, Tender.estimated_value > 0, *_open_now(today))
+        top_new = db.scalars(
+            select(Tender.id).where(*valued, Tender.published_date >= week,
+                                    Tender.published_date <= today)
+            .order_by(Tender.estimated_value.desc(), Tender.id).limit(TREND_TOP)).all()
+        top_closing = db.scalars(
+            select(Tender.id).where(*valued, Tender.deadline.between(today, today + timedelta(7)))
+            .order_by(Tender.estimated_value.desc(), Tender.id).limit(TREND_TOP)).all()
+        return {"new_today": new_today, "new_last_week": new_last_week, "new_week": new_week,
+                "closing": closing, "works": works, "week_states": week_states,
+                "top": {"new": list(top_new), "closing": list(top_closing)}}
+    return shared(db, ("trends", today), 600, compute)
+
+
+@router.get("/trends", response_class=HTMLResponse)
+def trends(tab: str = "new", db: Session = Depends(get_db)) -> str:
+    """What is moving in tenders: today's counts, the top tenders, and the
+    busiest kinds of work and states this week. From our own tender data only."""
+    today = today_ist()
+    tab = tab if tab in TREND_TABS else "new"
+    t = _trends(db, today)
+    rows = hydrate(db, t["top"][tab])
+    top = [rows[i] for i in t["top"][tab] if i in rows]
+    return render(
+        "trends.html", title="Trends | Tenderleo", today=today, t=t, tab=tab, tabs=TREND_TABS,
+        top=[{"t": r, "place": place_of(r)[0] or "",
+              "days": (r.deadline - today).days if r.deadline else None} for r in top],
+        states_open=_state_counts(db, today),
+    )
+
+
 @router.get("/competitors", response_class=HTMLResponse)
 def competitors() -> str:
     """The Competitors section while it is being built: what it will show,

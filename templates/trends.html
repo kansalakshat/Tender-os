@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{#- Trends: what is moving in tenders, from the tenders we hold. Counts and the
+    top tenders by their own stated value; the busiest kinds of work and states.
+    Updates from the team and the community come later (they need a table). -#}
+{%- set change = t.new_today - t.new_last_week -%}
+{% block body %}<section class=tr><div class=wrap>
+
+<div class=trhead>
+ <div>
+  <p class=trkick>Trends</p>
+  <h1>What's moving in tenders today</h1>
+  <p class=trsub>From the tenders we collect, worked out again through the day.</p>
+ </div>
+ {#- The day, the date and "Top trends", running past like a news ticker. The
+     words are said once for screen readers; the moving copies are hidden. -#}
+ {%- set dated = today.strftime('%A') ~ ', ' ~ today.day ~ ' ' ~ today.strftime('%B %Y') %}
+ <div class=trtick role=img aria-label="{{ dated }}. Top trends">
+  <div class=trrun aria-hidden=true>{% for _ in range(4) %}<span><b>{{ today.strftime('%A') }}</b>{{ today.day }} {{ today.strftime('%B %Y') }}<i></i><b class=trtt>Top trends</b><i></i></span>{% endfor %}</div>
+ </div>
+</div>
+
+<section class=trnums aria-label="Today in numbers">
+ <div><span>New tenders today</span><b>{{ t.new_today|num }}</b>
+  <em class="{{ 'up' if change > 0 else 'flat' }}">{% if change > 0 %}{{ change|num }} more than last {{ today.strftime('%A') }}{% elif change < 0 %}{{ (-change)|num }} fewer than last {{ today.strftime('%A') }}{% else %}same as last {{ today.strftime('%A') }}{% endif %}</em></div>
+ <div><span>New this week</span><b>{{ t.new_week|num }}</b><em class=flat>last 7 days</em></div>
+ <div><span>Closing this week</span><b>{{ t.closing|num }}</b><em class=hot>next 7 days</em></div>
+ <div><span>Busiest state this week</span>{% if t.week_states %}<b class=trword>{{ t.week_states[0][0] }}</b><em class=flat>{{ t.week_states[0][1]|num }} new</em>{% else %}<b>&ndash;</b>{% endif %}</div>
+ <div><span>Busiest work this week</span>{% if t.works %}<b class=trword>{{ t.works[0][0] }}</b><em class=flat>{{ t.works[0][2]|num }} new</em>{% else %}<b>&ndash;</b>{% endif %}</div>
+</section>
+
+<div class=trgrid>
+<div class=trmain>
+ <section class=trcard aria-labelledby=trtop id=top>
+  <div class=trbar><h2 id=trtop>Top tenders</h2>
+   <nav class=trtabs aria-label="Which tenders">{% for key, label in tabs.items() %}<a href="/trends?tab={{ key }}#top"{% if key == tab %} aria-current=true{% endif %}>{{ label }}</a>{% endfor %}</nav></div>
+  {%- if top %}
+  <ol class=trlist>{% for r in top %}{% set x = r.t %}
+   <li><span class=trn>{{ '%02d'|format(loop.index) }}</span>
+    <span class=trbody><a href="/t/{{ x.id }}">{{ x.title }}</a><span>{{ x.organization|real_buyer or 'Unnamed buyer' }}{% if r.place %} &middot; {{ r.place }}{% endif %}</span></span>
+    <span class=trval><b>{{ x.estimated_value|short_money }}</b>{% if r.days is not none %}<em class="{{ 'hot' if r.days <= 7 else '' }}">{{ 'Closes today' if r.days == 0 else 'Closes in 1 day' if r.days == 1 else 'Closes in %d days'|format(r.days) }}</em>{% endif %}</span></li>{% endfor %}
+  </ol>
+  {%- else %}<p class=trnone>{% if tab == 'closing' %}No tender with a stated value closes in the next 7 days.{% else %}No tender with a stated value came in this week yet.{% endif %} <a href="/browse">See Live Tenders</a></p>{% endif %}
+ </section>
+
+ <section class="trcard trsoon" aria-labelledby=trup>
+  <h2 id=trup>Updates <span class=cpsoon>Coming soon</span></h2>
+  <p>News from the Tenderleo team and tips from other bidders will show here, checked by our team before they appear.</p>
+ </section>
+</div>
+
+<aside class=traside>
+ <section class=trcard aria-labelledby=trw>
+  <h2 id=trw>Busiest work this week</h2>
+  {%- if t.works %}{% set most = t.works[0][2] %}
+  <ul class=trbars>{% for en, q, n in t.works[:6] %}
+   <li><a href="/browse?q={{ q|urlquote }}"><span>{{ en }}</span><b>{{ n|num }}</b></a>
+    <meter min=0 max="{{ most }}" value="{{ n }}">{{ n }} of {{ most }}</meter></li>{% endfor %}</ul>
+  {%- else %}<p class=trnone>No new tenders this week yet.</p>{% endif %}
+ </section>
+ <section class=trcard aria-labelledby=trs>
+  <h2 id=trs>Most open tenders by state</h2>
+  {%- set ranked = states_open|dictsort(by='value', reverse=true) %}
+  {%- if ranked %}
+  <ol class=trstates>{% for st, n in ranked[:6] %}<li><a href="/browse?state={{ st|urlquote }}"><span>{{ st }}</span><b>{{ n|num }}</b></a></li>{% endfor %}</ol>
+  {%- else %}<p class=trnone>No open tenders yet.</p>{% endif %}
+ </section>
+</aside>
+</div>
+
+</div></section>{% endblock %}
