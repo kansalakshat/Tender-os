@@ -53,7 +53,8 @@ def test_about_has_every_section_in_order(about):
                          "Where the data comes from", "Questions people ask",
                          "Find your next tender today"]
     assert "id=how" in about                       # the home page links here
-    assert about.count("<details") == 5 and "<details open>" in about
+    faq = about.split("<main", 1)[1]               # the header's More menu is a <details> too
+    assert faq.count("<details") == 5 and "<details open>" in faq
 
 
 def test_about_links_go_somewhere_real(about):

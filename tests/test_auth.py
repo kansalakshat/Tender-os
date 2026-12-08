@@ -268,7 +268,9 @@ def test_returning_user_lands_on_matches_not_the_form(client):
 
     landing = client.get("/matches", follow_redirects=False)
     assert landing.status_code == 303
-    assert landing.headers["location"] == f"/c/{company_id}"
+    # "Matches" in the menu is the signed-in home; the full list is one click on
+    assert landing.headers["location"] == "/"
+    assert f'href="/c/{company_id}"' in client.get("/").text
     # And the questionnaire is nowhere on the page they actually land on.
     assert "type=checkbox name=sectors" not in client.get("/matches").text
 
@@ -315,9 +317,9 @@ def test_home_is_reachable_and_personal_once_you_have_an_account(client):
     client.post("/companies", json=PROFILE)
     home = client.get("/", follow_redirects=False)
     assert home.status_code == 200
-    assert f"Signed in as {PROFILE['name']}" in home.text
-    assert "Matches for you" in home.text
-    assert "The buyers behind your matches" in home.text
+    assert f"{PROFILE['name']}</h1>" in home.text
+    assert "Today's top matches" in home.text
+    assert "Bids in progress" in home.text and "Sharpen your matches" in home.text
     # the signed-out pitch is gone
     assert "checked for your company." not in home.text
 

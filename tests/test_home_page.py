@@ -195,14 +195,17 @@ def test_landing_header_is_short_and_the_footer_follows_without_a_gap(db_with_bu
     assert re.findall(r'href="([^"]+)"', nav) == ["#what", "#how"]
     css = (STATIC / "css" / "site.css").read_text(encoding="utf-8")
     assert ".lphome main{padding-bottom:0}" in css
-    assert ".lphome .top .themebtn,.lphome #me .btn{display:none}" in css
+    assert ".lphome .top .tswitch,.lphome #me .btn{display:none}" in css
     # other pages keep the full menu
     app.dependency_overrides[get_db] = lambda: db_with_buyers()
     try:
         about = TestClient(app).get("/about").text
     finally:
         app.dependency_overrides.clear()
-    assert "class=lphome" not in about and '<a href="/browse">Browse</a>' in about
+    assert "class=lphome" not in about
+    nav = about[about.index('<nav aria-label="Main">'):about.index("</nav>")]
+    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/about"]
+    assert "Live Tenders</a>" in nav and "data-more" in about
 
 
 def test_landing_footer_feature_list_stamps_and_map(db_with_buyers, monkeypatch):
