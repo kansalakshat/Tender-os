@@ -25,8 +25,12 @@ MIN_SPAN = 70.0
 
 @lru_cache(maxsize=1)
 def _paths() -> dict[str, str]:
-    """State name -> its outline, as drawn on the home page's map."""
-    text = _MAP.read_text(encoding="utf-8")
+    """State name -> its outline, as drawn on the home page's map. If the file
+    cannot be read the map is simply left out: the page keeps its drawing."""
+    try:
+        text = _MAP.read_text(encoding="utf-8")
+    except OSError:
+        return {}
     return dict(re.findall(r'data-state="([^"]+)"><path d="([^"]+)"', text))
 
 

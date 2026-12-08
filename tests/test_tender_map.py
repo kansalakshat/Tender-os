@@ -98,6 +98,18 @@ def test_no_state_no_map():
     assert tender_map("Atlantis", "Alwar") is None
 
 
+def test_an_unreadable_map_file_leaves_the_drawing_not_an_error(client, monkeypatch, tmp_path):
+    c, ids = client
+    tendermap._paths.cache_clear()
+    monkeypatch.setattr(tendermap, "_MAP", tmp_path / "gone.html")
+    try:
+        assert tender_map("Rajasthan", "Alwar") is None
+        r = c.get(f"/t/{ids['alwar']}")
+        assert r.status_code == 200 and "class=txart" in r.text and "<figure class=txmap>" not in r.text
+    finally:
+        tendermap._paths.cache_clear()
+
+
 @pytest.fixture
 def client(session_factory):
     with session_factory() as db:
