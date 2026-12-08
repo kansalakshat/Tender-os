@@ -106,6 +106,24 @@ def test_a_signed_out_click_signs_in_first_and_never_signs_anyone_in(client, ses
     assert client.get("/me").json()["user"]["email_verified"] is True
 
 
+def test_a_link_opened_while_signed_in_to_another_account_reaches_the_form(client, session_factory):
+    """Signed in as A, opening B's confirmation link sends you to sign in (as B).
+    /login sends signed-in visitors on to ?next= -- here that is the link
+    again, which sends to /login again: it must show the form instead."""
+    client.post("/auth/signup", json=CREDS)
+    token = make_verification_token(_user(session_factory))     # A's link
+    client.post("/auth/logout")
+    client.post("/auth/signup", json={"email": "other@x.invalid", "password": "another-pass-123"})
+
+    r = client.get(f"/auth/verify?token={token}", follow_redirects=False)
+    assert r.headers["location"].startswith("/login?")
+    page = client.get(r.headers["location"], follow_redirects=False)
+    assert page.status_code == 200 and "Welcome back" in page.text      # the form, no loop
+    # and a plain visit to /login while signed in still moves on
+    assert client.get("/login", follow_redirects=False).status_code == 303
+    assert _user(session_factory).email_verified is False
+
+
 def test_forged_or_expired_link_is_refused(client, session_factory):
     client.post("/auth/signup", json=CREDS)
     me = _user(session_factory)

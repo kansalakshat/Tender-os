@@ -1,3 +1,4 @@
+from pathlib import Path
 from datetime import date, timedelta
 
 import pytest
@@ -235,13 +236,23 @@ def test_request_body_cannot_claim_ownership(client):
 
 # ---- the questions are asked once, at signup ----
 
-def test_signup_page_asks_the_questionnaire_too(client):
-    """The whole point: account details and company details on one page."""
+def test_signup_page_makes_the_account_and_leaves_the_questionnaire_for_later(client):
+    """/signup asks only for the account (email and password) and opens it
+    straight away; the questions about the company are on /profile."""
     html = client.get("/signup").text
-    assert "name=email" in html and "name=password" in html
-    assert "type=checkbox name=sectors" in html
-    # Contact email is not asked twice -- the sign-in address is reused.
-    assert "name=contact_email" not in html
+    assert "name=email" in html and "name=password" in html and "minlength=10" in html
+    assert "type=checkbox name=sectors" not in html
+    js = (Path(__file__).parent.parent / "static" / "js" / "signup.js").read_text(encoding="utf-8")
+    assert "fetch('/auth/signup'" in js and "location.assign(safeNext() || '/browse')" in js
+    # ?next= is followed only when it is a path on this site
+    assert "/^\\/(?![\\/\\\\])/.test(want)" in js
+    # the questions wait on /profile, all of them, for whenever the visitor wants
+    client.post("/auth/signup", json=CREDS)
+    r = client.get("/profile")
+    assert "Finish your profile" in r.text and "type=checkbox name=sectors" in r.text
+    # Contact email is not typed twice: profile.js fills in the sign-in address
+    pjs = (Path(__file__).parent.parent / "static" / "js" / "profile.js").read_text(encoding="utf-8")
+    assert "f.contact_email.value = d.user.email;" in pjs
 
 
 def test_returning_user_lands_on_matches_not_the_form(client):
@@ -271,14 +282,30 @@ def test_account_without_answers_is_sent_to_finish_them(client):
     assert landing.headers["location"] == "/profile"
 
 
-def test_home_asks_the_questions_when_the_account_has_no_answers(client):
-    """Signing up through Google never asks them, so landing on / straight after
-    sign-in used to show the signed-out pitch to someone who was signed in."""
+def test_a_new_account_opens_on_the_tenders_and_answers_later(client):
+    """A new account (email or Google) has no answers yet. / must not show it
+    the signed-out pitch, nor force the questions on it: it opens on the
+    tenders, and /profile asks the questions whenever the visitor goes there."""
     client.post("/auth/signup", json=CREDS)
     landing = client.get("/", follow_redirects=False)
     assert landing.status_code == 303
-    assert landing.headers["location"] == "/profile"
+    assert landing.headers["location"] == "/browse"
+    assert client.get("/browse").status_code == 200
     assert "Finish your profile" in client.get("/profile").text
+
+
+def test_signed_in_visitors_are_sent_on_from_the_sign_in_pages(client):
+    """Signed in, /login and /signup have nothing to offer: on to ?next= when
+    it is a path on this site, else to the tenders. Never off the site."""
+    client.post("/auth/signup", json=CREDS)
+    for path in ("/login", "/signup"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/browse", path
+        r = client.get(path + "?next=/browse?closing=7", follow_redirects=False)
+        assert r.headers["location"] == "/browse?closing=7", path
+        for bad in ("//evil.example", "https://evil.example", "/\\evil.example"):
+            r = client.get(path, params={"next": bad}, follow_redirects=False)
+            assert r.headers["location"] == "/browse", (path, bad)
 
 
 def test_home_is_reachable_and_personal_once_you_have_an_account(client):

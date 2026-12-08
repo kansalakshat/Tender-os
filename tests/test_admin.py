@@ -337,7 +337,7 @@ def test_home_sends_an_operator_to_the_dashboard_not_the_questionnaire(client):
     r = _as(c, ids["boss@example.com"]).get("/", follow_redirects=False)
     assert r.headers["location"] == "/admin"
     r = _as(c, ids["someone@example.com"]).get("/", follow_redirects=False)
-    assert r.headers["location"] == "/profile"
+    assert r.headers["location"] == "/browse"
 
 
 def test_the_daily_run_streams_its_log_to_the_panel(monkeypatch):

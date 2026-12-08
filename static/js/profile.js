@@ -1,7 +1,16 @@
 // Pre-fill, so "change one answer" is never "type all of them again".
 fetch('/me').then(r=>r.json()).then(d=>{
-  const c = d.company; if(!c) return;
   const f = document.getElementById('f');
+  const c = d.company;
+  if(!c){
+    // A new account finishing its profile: the sign-in email is the contact
+    // email unless they change it, so it is never typed twice.
+    if(d.user && d.user.email && f && !f.contact_email.value){
+      f.contact_email.value = d.user.email;
+      f.dispatchEvent(new Event('prefilled'));
+    }
+    return;
+  }
   f.name.value=c.name||''; f.contact_email.value=c.contact_email||'';
   f.keywords.value=(c.keywords||[]).join(', ');
   f.exclude_keywords.value=(c.exclude_keywords||[]).join(', ');

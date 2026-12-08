@@ -213,7 +213,10 @@ fetch('/me').then(r=>r.json()).then(d=>{
     + '</div>';
   // Nagged, not blocked: an unconfirmed address must not lock anyone out of the
   // matches they already answered for. Flip REQUIRE_EMAIL_VERIFICATION to change.
-  if(d.user && !d.user.email_verified && !_q.get('verify')){
+  // Not on the sign-in / create-account page itself (html.authpage): there it
+  // would sit on top of the form for someone who is only passing through.
+  if(d.user && !d.user.email_verified && !_q.get('verify')
+     && !document.documentElement.classList.contains('authpage')){
     flash('Please confirm <b>'+esc(d.user.email)+'</b>. '
           +'<a href="#" data-action="resend">Resend the link</a>.'
           +(d.smtp_configured ? '' : ' <i>(no mail server configured here, so '

@@ -103,7 +103,9 @@ def test_every_product_link_on_the_landing_asks_for_an_account(db_with_buyers, m
     js = (STATIC / "js" / "landing.js").read_text(encoding="utf-8")
     for el in ("gatepop", "gateLogin", "lpmark"):
         assert f"getElementById('{el}')" in js and f"id={el}" in html
-    assert "'/login?next=' + encodeURIComponent(" in js
+    assert "const next = encodeURIComponent(target(el));" in js
+    assert "login.href = '/login?next=' + next;" in js and "signup.href = '/signup?next=' + next;" in js
+    assert "id=gateSignup" in html
     # the page's own links into the map are gated by the script, after the picker
     assert "e.defaultPrevented" in js and "#states .indiamap a[href]" in js
     assert '<script defer src="/static/js/landing.js?v=' in html

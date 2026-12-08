@@ -116,10 +116,11 @@ def test_missing_company_is_404(client):
 
 # ---- the HTML pages ----
 
-def test_questionnaire_renders_on_both_pages_that_ask_it(client):
-    """Signup and edit share one markup string; if they ever diverge, so does the
-    questionnaire a new user answers and the one they later edit."""
-    for path in ("/signup", "/profile"):
+def test_questionnaire_renders_on_the_page_that_asks_it(client):
+    """The questionnaire is asked on /profile only: a new account is sent there
+    to finish it, and the same page edits it later. /signup is the account."""
+    assert "type=checkbox name=sectors" not in client.get("/signup").text
+    for path in ("/profile",):
         html = client.get(path).text
         assert "Electrical &amp; power infrastructure" in html, path
         assert html.count("type=checkbox name=sectors") == 11, path
