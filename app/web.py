@@ -42,6 +42,7 @@ from .districts import DISTRICTS
 from .eligibility import REGISTRATIONS, badges, needs_check, verdict, verdict_label
 from .facts import links as tender_links, money, preview_facts, sources, tender_facts
 from .geo import PORTAL_STATE, place_of, state_clause, tender_states
+from .tendermap import tender_map
 from .matching import (
     SECTOR_LABELS,
     STATES,
@@ -1060,7 +1061,7 @@ def tender_detail(
         + f"/t/{t.id}"
     return render(
         "tender.html", title=t.title[:60], t=t, company=company, raw=raw,
-        state=state, city=city, today=today, page_url=page_url,
+        state=state, city=city, tmap=tender_map(state, city), today=today, page_url=page_url,
         share_url="https://wa.me/?" + urlencode({"text": f"{t.title}\n{page_url}"}),
         # Signed out the heart still draws, and says what it needs: hiding it
         # would make saving a feature nobody discovers.
