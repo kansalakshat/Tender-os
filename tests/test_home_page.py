@@ -204,7 +204,7 @@ def test_landing_header_is_short_and_the_footer_follows_without_a_gap(db_with_bu
         app.dependency_overrides.clear()
     assert "class=lphome" not in about
     nav = about[about.index('<nav aria-label="Main">'):about.index("</nav>")]
-    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/about"]
+    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/competitors", "/about"]
     assert "Live Tenders</a>" in nav and "data-more" in about
 
 

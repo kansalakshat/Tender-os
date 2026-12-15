@@ -260,6 +260,36 @@ _env.filters["ist"] = lambda dt: ist(dt).strftime("%d %b %H:%M IST")
 # A card's dates, the way shortDate() in site.js writes them: "23 Oct 2026".
 _env.globals["verdict_label"] = verdict_label
 _env.globals["timedelta_days"] = lambda n: timedelta(days=n)
+# The kinds of work, as the home page's "By work" tiles and the Competitors
+# page show them: (Hindi, English, the search Browse runs, icon path).
+WORKS = (
+    ("सड़क", "Road works", "Road", "M8 3 4 21M16 3l4 18M12 4v3M12 10v3M12 16v3"),
+    ("भवन", "Buildings", "Building", "M4 21V5l8-3 8 3v16M3 21h18M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"),
+    ("जल आपूर्ति", "Water supply", "Water supply", "M4 5v6M4 8h8a3 3 0 0 1 3 3v2M15 15.5c0 1.9-.9 3-2 3s-2-1.1-2-3 2-4 2-4 2 2.1 2 4"),
+    ("नाली व सीवर", "Drains and sewers", "Sewer", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M6 9h12M5 12h14M6 15h12"),
+    ("विद्युत", "Electrical", "Electrical", "M12 2 7 22M12 2l5 20M8 8h8M6 13h12M9.4 13l5.2 7M14.6 13l-5.2 7"),
+    ("पुल", "Bridges", "Bridge", "M3 18c3 0 3-2 6-2s3 2 6 2 3-2 6-2M3 8h18M5 8v7M19 8v7M9 8c0 3 1.4 5 3 5s3-2 3-5"),
+    ("सिंचाई", "Irrigation", "Irrigation", "M12 16V9M12 9c-3 0-5-2-5-5 3 0 5 2 5 5zM12 9c0-3 2-5 5-5 0 3-2 5-5 5zM3 19c2 0 2-1.5 4.5-1.5S10 19 12 19s2-1.5 4.5-1.5S19 19 21 19"),
+    ("सौर ऊर्जा", "Solar", "Solar", "M3 21l2-8h14l2 8zM4 17h16M9.5 13 9 21M14.5 13l.5 8M18 3v2M21 6h-2M15.6 4.6 17 6"),
+    ("चिकित्सा उपकरण", "Medical equipment", "Medical", "M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"),
+    ("कंप्यूटर", "Computers and IT", "Computer", "M3 4h18v12H3zM8 20h8M12 16v4M10 8l-2 2 2 2M14 8l2 2-2 2"),
+    ("फर्नीचर", "Furniture", "Furniture", "M5 7h14M6 7v13M18 7v13M6 13h12M8 4h8"),
+    ("जनशक्ति", "Manpower", "Manpower", "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21c0-4 2.7-7 6-7s6 3 6 7M7 8h10"),
+)
+_env.globals["WORKS"] = WORKS
+# More kinds of work the Competitors page lists after those: (Hindi, English, icon path).
+MORE_WORKS = (
+    ("रेलवे", "Railways", "M7 3h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM5 10h14M9 19l-2 2M15 19l2 2M8.5 13h.01M15.5 13h.01"),
+    ("रक्षा", "Defence", "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"),
+    ("परामर्श", "Consultancy", "M4 5h16v10H8l-4 4zM8 9h8M8 12h5"),
+    ("सुरक्षा सेवाएँ", "Security services", "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4"),
+    ("सफ़ाई", "Cleaning and housekeeping", "M14 3l-4 9M7 12h10l2 9H5zM9 16v2M12 16v2M15 16v2"),
+    ("वाहन", "Vehicles and transport", "M3 13l2-6h14l2 6v5h-2M3 13v5h2M3 13h18M7 18a2 2 0 1 0 4 0M13 18a2 2 0 1 0 4 0"),
+    ("छपाई व स्टेशनरी", "Printing and stationery", "M7 8V3h10v5M5 8h14a2 2 0 0 1 2 2v6h-4M3 16v-6a2 2 0 0 1 2-2M7 14h10v7H7z"),
+    ("दूरसंचार", "Telecom and networking", "M12 20v-9M8.5 7.5a5 5 0 0 1 7 0M5.6 4.6a9 9 0 0 1 12.8 0M10 20h4"),
+)
+# Every kind of work the Competitors page lists: (Hindi, English, icon path).
+COMPETITOR_WORKS = tuple((hi, en, d) for hi, en, _q, d in WORKS) + MORE_WORKS
 _env.filters["short_date"] = lambda d: f"{d.day} {d:%b %Y}" if d else ""
 # A naive-UTC timestamp's date and clock time in India: "8:00 am".
 _env.filters["ist_date"] = lambda dt: ist(dt).date()
@@ -784,6 +814,14 @@ _env.globals["demo"] = DEMO_URL
 # A demo video to watch, if there is one; without it the home page offers
 # "Book a Demo" instead of a "Watch Demo" that would open a chat.
 _env.globals["demo_video"] = os.environ.get("DEMO_VIDEO_URL", "")
+
+
+@router.get("/competitors", response_class=HTMLResponse)
+def competitors() -> str:
+    """The Competitors section while it is being built: what it will show,
+    and the kinds of work it will cover. No bid data here:
+    CONTRACT.md keeps bid history to the tender page's panel for now."""
+    return render("competitors.html", title="Competitors | Tenderleo", works=COMPETITOR_WORKS)
 
 
 @router.get("/about", response_class=HTMLResponse)

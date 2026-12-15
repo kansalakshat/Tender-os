@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{#- Competitors: what the section will show, while it is being built. No bid
+    data on this page: CONTRACT.md allows bid history only as the tender page's
+    panel until the owner says otherwise. The work tiles are real: each opens
+    the kinds of work the section will cover. -#}
+{% block body %}<section class=cp><div class=wrap>
+
+<section class=cphero aria-labelledby=cph>
+ <div>
+  <p class=cpkick>Competitors <span class=cpsoon>Coming soon</span></p>
+  <h1 id=cph>Know who you are bidding against</h1>
+  <p class=cplede>See which companies win the tenders in your line of work, how often they bid, and what they win.
+   We are building it now, for every kind of work below.</p>
+ </div>
+ <span class=cpgrid aria-hidden=true>{% for c in ('a','b','a','b','g','b','a','b','a') %}<i class={{ c }}></i>{% endfor %}</span>
+</section>
+
+<section class=cpsec aria-labelledby=cpw>
+ <h2 id=cpw>By work</h2>
+ <p class=cpsub>Choose the work you bid on. Each one will get its own list of top companies.</p>
+ <ul class=cpworks>
+  {%- for hi, en, d in works %}
+  <li><span class=cpic><svg viewBox="0 0 24 24" aria-hidden=true focusable=false><path d="{{ d }}"/></svg></span>
+   <span><span lang=hi>{{ hi }}</span><b>{{ en }}</b></span></li>{% endfor %}
+ </ul>
+</section>
+
+<section class="cpsec cpnext" aria-label="What is coming">
+ {%- for t, d, path in (
+   ("Top companies in your work", "Who bids most and who wins most in the work you pick, with their win rate.", "M4 20V10M10 20V4M16 20v-7M22 20H2"),
+   ("Who won tenders like yours", "The winning company and the L1 price on finished bids that look like the tenders you match.", "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"),
+   ("Look up a company", "Type a company name to see the work it bids on and how often it wins.", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5")) %}
+ <div class=cpcard><span class=cpic><svg viewBox="0 0 24 24" aria-hidden=true focusable=false><path d="{{ path }}"/></svg></span>
+  <h3>{{ t }}</h3><p>{{ d }}</p><span class=cpsoon>Coming soon</span></div>
+ {%- endfor %}
+</section>
+
+<section class="cpsec cpboard" aria-labelledby=cpb>
+ <h2 id=cpb>Biggest bidders</h2>
+ <p class=cpsub>Company, bids, win rate and value won, for the work you pick</p>
+ <div class=cpghost aria-hidden=true>
+  <div class=cprow><span>#</span><span>Company</span><span>Bids</span><span>Win rate</span><span>Won</span></div>
+  {%- for n in range(1, 6) %}
+  <div class=cprow><span>0{{ n }}</span><span class=cpco><i class=cplogo></i><span><i class="cpbar w{{ n }}"></i><i class="cpbar sm"></i></span></span>
+   <i class=cpbar></i><i class="cpbar ok"></i><i class="cpbar lg"></i></div>{% endfor %}
+ </div>
+ <div class=cpnote>
+  <b>The rankings are on their way</b>
+  <p>Until then, every tender page shows who won similar past bids on GeM, with their prices.</p>
+  <a class="btn sm" href="/browse">See Live Tenders</a>
+ </div>
+</section>
+
+</div></section>{% endblock %}
