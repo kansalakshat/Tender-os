@@ -2161,6 +2161,9 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 :root[data-theme=dark] .pvtag{background:#2A2440;color:#C4B5FD}
 .pvbadge{display:inline-flex;align-items:center;gap:.25rem;color:var(--ok);font-weight:700}
 .pvbadge .i{width:1em;height:1em}
+.pvcode .pvlock{color:#fff}
+.pvcode h2{margin:.9rem 0 0}
+.pvcodeform .pvf input{max-width:12rem;font-size:1.6rem;letter-spacing:.5em;text-align:center;font-variant-numeric:tabular-nums}
 a.moreitem{text-decoration:none}
 a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
 @media (max-width:75rem){

@@ -136,10 +136,34 @@ def saved_id(r):
     return int(m.group(1))
 
 
+def last_code():
+    """The 4-digit code in the newest email (tests write mail to the outbox)."""
+    from app import mailer
+    text = mailer.OUTBOX.read_text(encoding="utf-8")
+    return re.findall(r"code is (\d{4})", text)[-1]
+
+
+def ask_code(client, pid):
+    """Send for review: emails a code and shows the code form. Returns its token."""
+    r = client.post(f"/private/{pid}/submit", data={"agree": "yes"}, follow_redirects=False)
+    assert r.status_code == 200 and "Enter the 4-digit code" in r.text, r.text[:300]
+    return re.search(r'name=token value="([^"]+)"', r.text).group(1)
+
+
+def confirm(client, pid, token, code):
+    return client.post(f"/private/{pid}/submit", data={"agree": "yes", "token": token,
+                                                       "code": code}, follow_redirects=False)
+
+
+def submit_with_code(client, pid):
+    token = ask_code(client, pid)
+    r = confirm(client, pid, token, last_code())
+    assert r.status_code == 303 and r.headers["location"] == f"/private/{pid}", r.text[:300]
+
+
 def post_and_submit(client, **over):
     pid = saved_id(save(client, **over))
-    r = client.post(f"/private/{pid}/submit", data={"agree": "yes"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == f"/private/{pid}"
+    submit_with_code(client, pid)
     return pid
 
 
@@ -484,7 +508,7 @@ def test_a_failed_check_holds_the_tender_for_the_team(env, over, words):
     # fixing it and sending again takes it live
     r = c.post("/private/save", data=form(id=str(pid)), follow_redirects=False)
     assert saved_id(r) == pid
-    c.post(f"/private/{pid}/submit", data={"agree": "yes"})
+    submit_with_code(c, pid)
     assert sf().get(PrivateTender, pid).status == "live"
 
 
@@ -612,3 +636,108 @@ def test_ordinary_numbers_in_the_scope_are_not_taken_for_phones(env):
     pid = post_and_submit(c, scope="Area 40,000 sq ft, 6 guards in 3 shifts, budget code "
                                     "2026-27/118, GeM bid 5123456 and 120 days of work.")
     assert sf().get(PrivateTender, pid).status == "live"
+
+
+# ---- the 4-digit email code before a tender is sent -----------------------------------
+
+def test_send_for_review_emails_a_code_and_nothing_goes_live_yet(env):
+    c, u, store, sf = env
+    from app import mailer
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    token = ask_code(c, pid)
+    text = mailer.OUTBOX.read_text(encoding="utf-8")
+    msg = text[text.rindex("--- to:"):]
+    assert "a@example.com" in msg and re.search(r"code is \d{4}\b", msg)
+    assert sf().get(PrivateTender, pid).status == "draft"
+    assert sf().query(Tender).count() == 0
+    html = c.get(f"/private/{pid}/review").text
+    assert "Send for review" in html
+    r = confirm(c, pid, token, last_code())
+    assert r.status_code == 303 and sf().get(PrivateTender, pid).status == "live"
+
+
+def test_wrong_code_does_not_send(env):
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    token = ask_code(c, pid)
+    good = last_code()
+    bad = "0000" if good != "0000" else "1111"
+    r = confirm(c, pid, token, bad)
+    assert r.status_code == 422 and "not right" in r.text
+    assert sf().get(PrivateTender, pid).status == "draft"
+    for junk in ("", "12", "abcd", "12345"):
+        assert confirm(c, pid, token, junk).status_code == 422
+    assert sf().get(PrivateTender, pid).status == "draft"
+
+
+def test_code_is_only_for_this_tender_and_this_person(env):
+    c, u, store, sf = env
+    approved(c, u, sf)
+    one = saved_id(save(c))
+    two = saved_id(save(c, title="Housekeeping staff for our Bhopal office, one year contract"))
+    token = ask_code(c, one)
+    code = last_code()
+    assert confirm(c, two, token, code).status_code == 422       # other tender
+    assert sf().get(PrivateTender, two).status == "draft"
+    assert confirm(c, one, token + "x", code).status_code == 422  # tampered token
+    assert confirm(c, one, token, code).status_code == 303
+
+
+def test_an_expired_code_asks_for_a_new_one(env, monkeypatch):
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    monkeypatch.setattr(pt, "CODE_SECONDS", -1)
+    token = ask_code(c, pid)
+    r = confirm(c, pid, token, last_code())
+    assert r.status_code == 422 and "expired" in r.text.lower()
+    assert sf().get(PrivateTender, pid).status == "draft"
+
+
+def test_five_wrong_tries_lock_the_code(env):
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    token = ask_code(c, pid)
+    good = last_code()
+    bad = "0000" if good != "0000" else "1111"
+    for _ in range(pt.CODE_TRIES):
+        assert confirm(c, pid, token, bad).status_code == 422
+    r = confirm(c, pid, token, good)
+    assert r.status_code == 429
+    assert sf().get(PrivateTender, pid).status == "draft"
+
+
+def test_new_code_can_be_asked_for_but_not_without_limit(env):
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    for _ in range(pt.CODES_PER_HOUR):
+        ask_code(c, pid)
+    r = c.post(f"/private/{pid}/submit", data={"agree": "yes"})
+    assert r.status_code == 429
+
+
+def test_code_page_hides_most_of_the_email_and_has_no_inline_style(env):
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    r = c.post(f"/private/{pid}/submit", data={"agree": "yes"})
+    assert "a@example.com" not in r.text and "a***@example.com" in r.text
+    assert 'style="' not in r.text
+    page_scripts(r.text)
+
+
+def test_mail_failure_says_so_and_nothing_is_sent(env, monkeypatch):
+    c, u, store, sf = env
+    from app import mailer
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    def down(*a, **k):
+        raise OSError("smtp down")
+    monkeypatch.setattr(mailer, "send", down)
+    r = c.post(f"/private/{pid}/submit", data={"agree": "yes"})
+    assert r.status_code == 502 and "smtp" not in r.text.lower()
+    assert sf().get(PrivateTender, pid).status == "draft"

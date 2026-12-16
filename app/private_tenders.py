@@ -21,9 +21,12 @@ Mounted in app/api.py. Tables: migration 0020.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import re
+import secrets
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
@@ -36,7 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
-from . import mailer, r2, security
+from . import auth, mailer, r2, security
 from .admin import admin_emails, is_admin
 from .auth import current_user
 from .db import get_db
@@ -99,6 +102,11 @@ YEARLY = ("1 to 5", "6 to 20", "More than 20")
 REAPPLY_AFTER = timedelta(days=30)
 MONTHLY_LIMIT = 10          # live private tenders per company per calendar month
 MIN_BID_DAYS = 7
+# The 4-digit code emailed before a tender is sent: how long it works, how many
+# wrong tries one code gets, and how many codes a person may ask for in an hour.
+CODE_SECONDS = 600
+CODE_TRIES = 5
+CODES_PER_HOUR = 5
 FORM_BYTES = 50_000
 
 # The letter a company prints, signs and uploads as its authorisation.
@@ -786,11 +794,17 @@ def _submit(db: Session, user: User | None, pid: int, raw: bytes):
         return RedirectResponse("/private/access", status_code=303)
     if p.status not in ("draft", "held"):
         raise HTTPException(409, "This tender was already sent.")
-    form = parse_qs(raw.decode("utf-8", "replace"))
-    if form.get("agree", [""])[0] != "yes":
+    form = {k: v[0].strip() for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
+    if form.get("agree") != "yes":
         return HTMLResponse(render(
             "private_review.html", title="Check and send", p=p, groups=_summary(p),
             company=company, error="Please tick the box to confirm."), status_code=422)
+    token = form.get("token", "")
+    if not token:
+        return _send_code(db, user, p)
+    problem = _check_code(db, user, p, token, form.get("code", ""))
+    if problem:
+        return _code_page(user, p, token, problem, 422)
     security.enforce(db, f"pvtsubmit:{user.id}", 30, 3600,
                      "Too many tries. Please try again in an hour.")
     today = today_ist()
@@ -809,6 +823,65 @@ def _submit(db: Session, user: User | None, pid: int, raw: bytes):
         go_live(db, p, company, today)
         db.commit()
     return RedirectResponse(f"/private/{p.id}", status_code=303)
+
+
+def _code_digest(pid: int, uid: int, code: str) -> str:
+    return hmac.new(auth.SECRET, f"pvtcode:{pid}:{uid}:{code}".encode(),
+                    hashlib.sha256).hexdigest()[:32]
+
+
+def _masked(email: str) -> str:
+    """a***@example.com: enough to recognise, not enough to copy."""
+    name, _, domain = (email or "").partition("@")
+    return f"{name[:1]}***@{domain}" if domain else "your email"
+
+
+def _code_page(user: User, p: PrivateTender, token: str, error: str = "", status: int = 200):
+    return HTMLResponse(render(
+        "private_verify.html", title="Enter your code", p=p, token=token, error=error,
+        email=_masked(user.email), minutes=max(1, CODE_SECONDS // 60)), status_code=status)
+
+
+def _send_code(db: Session, user: User, p: PrivateTender):
+    """Emails a fresh 4-digit code and shows the form for it. Nothing is stored:
+    the form carries a signed token holding the tender, the person and a keyed
+    hash of the code, so the code itself is never in the page or the database."""
+    security.enforce(db, f"pvtcode:{user.id}", CODES_PER_HOUR, 3600,
+                     "Too many codes asked for. Please try again in an hour.")
+    code = f"{secrets.randbelow(10000):04d}"
+    try:
+        mailer.send(user.email, "Your Tenderleo code to send a private tender",
+                    f"Your Tenderleo code is {code}.\n\nType it on the page to send "
+                    f"\"{p.title[:80]}\" for review. It works for "
+                    f"{max(1, CODE_SECONDS // 60)} minutes.\n\nIf you did not try to post "
+                    "a tender, someone may be using your account: change your password.")
+    except Exception:       # noqa: BLE001 -- smtplib raises many kinds
+        log.exception("could not email the tender code")
+        raise HTTPException(502, "We could not send the code. Please try again in a few "
+                                 "minutes.") from None
+    token = auth.sign("pvtcode", f"{p.id}-{user.id}-{_code_digest(p.id, user.id, code)}",
+                      CODE_SECONDS)
+    return _code_page(user, p, token)
+
+
+def _check_code(db: Session, user: User, p: PrivateTender, token: str, code: str) -> str:
+    """"" when the code is right, else what to tell the person."""
+    security.enforce(db, f"pvttry:{user.id}:{p.id}", CODE_TRIES, 600,
+                     "Too many wrong codes. Please ask for a new code in 10 minutes.")
+    subject = auth.unsign("pvtcode", token)
+    if subject is None:
+        try:
+            expired = int(token.rsplit(".", 3)[2]) < datetime.now().timestamp()
+        except (ValueError, IndexError):
+            expired = False
+        return ("That code has expired. Ask for a new code." if expired
+                else "That code is not right. Please check the email and try again.")
+    if not re.fullmatch(r"\d{4}", code or ""):
+        return "That code is not right. Type the 4 digits from the email."
+    want = f"{p.id}-{user.id}-{_code_digest(p.id, user.id, code)}"
+    if not hmac.compare_digest(subject, want):
+        return "That code is not right. Please check the email and try again."
+    return ""
 
 
 @router.post("/private/{pid}/submit")
