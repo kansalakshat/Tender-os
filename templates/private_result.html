@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{#- After "Send for review": each automatic check and what came of it. Drawn to
+    the canvas board "Private tender D". The checks run when the company sends,
+    so this page shows their result; it never waits on anything. -#}
+{% block body %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick>More &middot; Private tenders</p>
+ <h1 class=pvh1>Your private tender</h1></div>
+ <p class=pvtags><a class="hbtn ghost" href="/private">All your private tenders</a></p>
+</div>
+
+<div class=pvgrid>
+<section class="pvcard pvmain">
+ {%- if p.status == 'live' %}
+ <div class="pvres ok">
+  <span class=pvpill>{{ icon('check-circle') }}Live</span>
+  <h2>Your tender is live</h2>
+  <p>It passed all {{ total }} checks and is in Live Tenders now with a <b>Private</b> and a <b>Verified buyer</b> tag.
+   Companies that match it see it in their matches.</p>
+  <p class=pvacts>{% if p.tender_id %}<a class=hbtn href="/t/{{ p.tender_id }}">See it live{{ icon('arrow-right') }}</a>{% endif %}</p>
+ </div>
+ {%- elif p.status == 'held' %}
+ <div class="pvres warn">
+  <span class=pvpill>Sent to our team</span>
+  <h2>One check needs a person</h2>
+  <p>{{ p.hold_reason }}</p>
+  <p class=pvsub>Fix it and send again to go live in minutes. Or leave it, and our team will look within 1 working day.</p>
+  <p class=pvacts><a class=hbtn href="/private/{{ p.id }}/edit">Fix and send again</a></p>
+ </div>
+ {%- else %}
+ <div class="pvres bad">
+  <span class=pvpill>{{ 'Taken down' if p.status == 'removed' else 'Not published' }}</span>
+  <h2>{{ 'Our team took this tender down' if p.status == 'removed' else 'Our team did not publish this tender' }}</h2>
+  {%- if p.hold_reason %}<p><b>Reason:</b> {{ p.hold_reason }}</p>{% endif %}
+ </div>
+ {%- endif %}
+
+ <div class=pvtitle><b>{{ p.title }}</b>{% if p.submitted_at %}<span>Sent {{ p.submitted_at|ist_date|short_date }}, {{ p.submitted_at|ist_time }}</span>{% endif %}</div>
+ <h3>Automatic checks: {{ passed }} of {{ total }} passed</h3>
+ <ul class=pvchecks>
+ {%- for c in p.checks or [] %}
+  <li class="{{ 'ok' if c.ok else 'bad' }}"><span class=pvmark aria-hidden=true>{{ icon('check') if c.ok else icon('x') }}</span>
+   <span><b>{{ c.label }}</b><small>{{ c.detail }}</small></span>
+   <em>{{ 'Passed' if c.ok else 'Needs a person' }}</em></li>
+ {%- endfor %}
+ </ul>
+</section>
+<aside class=pvside>
+ <section class="pvcard navy">
+  <h3>How this works</h3>
+  <ol><li>You click Send for review.</li><li>The website runs every check, by itself.</li>
+   <li>All pass: it goes live at once.</li><li>Any fails: it waits for our team, and we tell you why.</li></ol>
+ </section>
+ <section class=pvcard>
+  <h3>Safety limits</h3>
+  <ul><li>Up to 10 private tenders a month per company</li><li>Our team can take any tender down</li></ul>
+ </section>
+</aside>
+</div>
+</div></section>{% endblock %}

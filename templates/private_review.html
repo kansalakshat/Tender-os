@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{#- Step 5: everything the company typed, then "Send for review". Drawn to the
+    canvas board "Post a private tender, step 5". -#}
+{%- set sendable = p.status in ('draft', 'held') -%}
+{% block body %}<section class=pv><div class=wrap>
+<p class=pvkick>More &middot; Private tenders</p>
+<h1 class=pvh1>Post a private tender</h1>
+
+<div class=pvgrid>
+<section class="pvcard pvmain">
+ <p class=pvsub>Step 5 of 5</p>
+ <h2>Check everything, then send it for review</h2>
+ {%- for g in groups %}
+ <div class=pvgroup>
+  <div class=pvghead><b>{{ g.t }}</b>{% if sendable %}<a href="/private/{{ p.id }}/edit">Edit</a>{% endif %}</div>
+  <dl>{% for r in g.rows %}<div><dt>{{ r.k }}</dt><dd>{{ r.v }}</dd></div>{% endfor %}</dl>
+ </div>
+ {%- endfor %}
+ {% if sendable %}
+ <form method=post action="/private/{{ p.id }}/submit">
+  <label class=pvagree><input type=checkbox name=agree value=yes required>
+   <span>I confirm this is a real requirement from my company, I have the right to post it, and I will reply to the companies that bid.</span></label>
+  {%- if error %}<p class=pverr role=alert>{{ error }}</p>{% endif %}
+  <div class=pvfoot>
+   <a class="hbtn ghost" href="/private/{{ p.id }}/edit">{{ icon('arrow-left') }}Back</a>
+   <button class=hbtn type=submit>Send for review</button>
+  </div>
+ </form>
+ {% else %}
+ <p class=pvfoot><a class=hbtn href="/private/{{ p.id }}">See where it stands{{ icon('arrow-right') }}</a></p>
+ {% endif %}
+</section>
+<aside class=pvside>
+ <section class="pvcard navy">
+  <h3>What happens next</h3>
+  <ol><li>The website checks it by itself, in seconds.</li>
+   <li>All checks pass: it goes live in Live Tenders with a <b>Private</b> tag.</li>
+   <li>Companies that match it see it in their matches.</li>
+   <li>A check does not pass: our team looks within 1 working day, and you can fix it.</li></ol>
+ </section>
+ <section class=pvcard>
+  <h3>Kept private</h3>
+  <p>Your phone and site address are never shown. Signed-in companies see the contact person and the email for bids.</p>
+ </section>
+</aside>
+</div>
+</div></section>{% endblock %}

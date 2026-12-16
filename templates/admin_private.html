@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{#- Tenderleo team only (404 for everyone else): requests to post private
+    tenders, and private tenders a check held back. Drawn to the canvas board
+    "Private tender C". Every decision stores the staff email and the time. -#}
+{%- macro mark(ok) %}{% if ok is none %}<span class="pvmark maybe" title="Could not tell">?</span>{% elif ok %}<span class="pvmark ok">{{ icon('check') }}</span>{% else %}<span class="pvmark bad">{{ icon('x') }}</span>{% endif %}{% endmacro -%}
+{% block body %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick><span class=pvteam>Team only</span> Private tenders</p>
+ <h1 class=pvh1>Requests and held tenders</h1>
+ <p class=pvsub>Only staff on the admin list can open this page. Every decision is saved with your email and the time.</p></div>
+ <p class=pvtags><a class="hbtn ghost" href="/admin">Back to admin</a></p>
+</div>
+
+<nav class=pvtabs aria-label="Team lists">
+{%- for key, label in tabs %}<a href="/admin/private?tab={{ key }}"{% if key == tab %} aria-current=page{% endif %}>{{ label }} <span>{{ badge[key] }}</span></a>{% endfor %}
+</nav>
+
+{% if tab in ('waiting', 'changes', 'verified') %}
+<div class=pvadmin>
+<section class="pvcard pvqueue" aria-label="Requests">
+ {%- if not reqs %}<p class=pvsub>Nothing here.</p>{% endif %}
+ {%- for r, name in reqs %}
+ {%- set waited = ((now - r.updated_at).total_seconds() // 3600)|int %}
+ <a class="pvq{{ ' on' if chosen and chosen.id == r.id }}" href="/admin/private?tab={{ tab }}&amp;id={{ r.id }}">
+  <b>{{ name }}</b><small>{{ r.gstin }} &middot; {{ (r.work_kinds or [])|join(', ') }}</small>
+  {%- set bad = r.checks|rejectattr('ok')|list|length %}
+  <span class="pvpill {{ 'warn' if bad else 'ok' }}">{{ bad ~ ' to look at' if bad else 'All automatic checks passed' }}</span>
+  {%- if tab == 'waiting' %}<em class="{{ 'late' if waited >= 24 }}">{{ waited }} h waiting</em>{% endif %}
+ </a>
+ {%- endfor %}
+</section>
+
+{% if chosen %}
+<section class="pvcard pvmain">
+ <div class=pvtop>
+  <div><p class=pvsub>PTR-{{ '%04d'|format(chosen.id) }} &middot; sent {{ chosen.updated_at|ist_date|short_date }}, {{ chosen.updated_at|ist_time }}</p>
+  <h2>{{ company.name if company else 'Company deleted' }}</h2>
+  <p>{{ chosen.contact_name }}, {{ chosen.contact_role }} &middot; {{ owner.email if owner else '' }} &middot; {{ chosen.phone }}</p>
+  <p class=pvsub>GSTIN <b class=mono>{{ chosen.gstin }}</b> &middot; about {{ chosen.yearly }} tenders a year &middot; {{ (chosen.work_kinds or [])|join(', ') }}</p></div>
+  <span class="pvpill {{ {'approved': 'ok', 'pending': 'warn', 'changes': 'warn'}.get(chosen.status, 'bad') }}">{{ chosen.status|capitalize }}</span>
+ </div>
+ {%- if chosen.decided_by %}<p class=pvsub>Last decision by {{ chosen.decided_by }}, {{ chosen.decided_at|ist_date|short_date }}, {{ chosen.decided_at|ist_time }}.{% if chosen.reason %} Reason: {{ chosen.reason }}{% endif %}</p>{% endif %}
+
+ <h3>Automatic checks (done by the website)</h3>
+ <ul class="pvchecks two">{% for c in chosen.checks or [] %}<li>{{ mark(c.ok) }}<span><b>{{ c.label }}</b><small>{{ c.detail }}</small></span></li>{% endfor %}</ul>
+
+ <h3>Papers (open and check each one yourself)</h3>
+ <ul class=pvdocs>{% for d in docs %}<li>
+  <span><b>{{ d.label }}</b><small>{% if d.doc %}{{ d.doc.filename }} &middot; {{ ((d.doc.size_bytes / 1024)|round|int) }} KB{% else %}File deleted by the company{% endif %}</small></span>
+  {%- if d.doc %}<a class="hbtn ghost sm" href="/admin/private/paper/{{ chosen.id }}/{{ d.kind }}">Open{{ icon('arrow-up-right') }}</a>{% endif %}</li>{% endfor %}</ul>
+ {%- if chosen.team_note %}<p class=pvsub><b>Team note:</b> {{ chosen.team_note }}</p>{% endif %}
+
+ {%- if chosen.status in ('pending', 'changes', 'approved') %}
+ <form method=post action="/admin/private/{{ chosen.id }}" class=pvdecide>
+  <div class=pvcols>
+   <label class=pvf><span>Reason for the company <i>(needed to ask for a change, reject or take back)</i></span>
+    <textarea name=reason rows=3 maxlength=500></textarea></label>
+   <label class=pvf><span>Team note <i>(only staff see this)</i></span>
+    <textarea name=note rows=3 maxlength=1000></textarea></label>
+  </div>
+  <div class=pvfoot>
+  {%- if chosen.status == 'approved' %}
+   <button class="hbtn ghost danger" name=action value=revoke>Take back access</button>
+  {%- else %}
+   <button class="hbtn ghost danger" name=action value=reject>Reject</button>
+   <span class=pvsend>{% if chosen.status == 'pending' %}<button class="hbtn ghost" name=action value=change>Ask for a change</button>{% endif %}
+    <button class="hbtn go" name=action value=approve>{{ icon('check') }}Approve this company</button></span>
+  {%- endif %}
+  </div>
+  <p class=pvsub>Approve lets this company post at once and emails them. You can take it back later from Verified buyers.</p>
+ </form>
+ {%- endif %}
+</section>
+{% endif %}
+</div>
+
+{% else %}
+<section class="pvcard pvmain">
+ {%- if not tenders %}<p class=pvsub>Nothing here.</p>{% endif %}
+ <ul class=pvlist>
+ {%- for p, name in tenders %}
+  <li class=pvrow><span><b>{{ p.title }}</b><small>{{ name }} &middot; closes {{ p.deadline|short_date }}{% if p.decided_by %} &middot; last decision by {{ p.decided_by }}{% endif %}</small>
+   {%- if p.hold_reason %}<small class=pvwhy>{{ p.hold_reason }}</small>{% endif %}</span>
+  {%- if p.status == 'held' %}
+   <form method=post action="/admin/private/tender/{{ p.id }}" class=pvinline>
+    <input name=reason maxlength=500 placeholder="Reason, if you reject" aria-label="Reason">
+    <button class="hbtn ghost danger sm" name=action value=reject>Reject</button>
+    <button class="hbtn go sm" name=action value=publish>Publish</button></form>
+  {%- else %}
+   <form method=post action="/admin/private/tender/{{ p.id }}" class=pvinline>
+    {%- if p.tender_id %}<a class="hbtn ghost sm" href="/t/{{ p.tender_id }}">Open</a>{% endif %}
+    <input name=reason maxlength=500 placeholder="Reason to take it down" aria-label="Reason">
+    <button class="hbtn ghost danger sm" name=action value=remove>Take down</button></form>
+  {%- endif %}
+  </li>
+ {%- endfor %}
+ </ul>
+</section>
+{% endif %}
+</div></section>{% endblock %}

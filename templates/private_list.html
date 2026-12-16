@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{#- The company's own private tenders, newest first, each with where it stands. -#}
+{% block body %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick>More &middot; Private tenders</p>
+ <h1 class=pvh1>Your private tenders</h1></div>
+ <p class=pvtags><a class=hbtn href="/private/post">Post a private tender{{ icon('arrow-right') }}</a></p>
+</div>
+<section class="pvcard pvmain">
+{%- if not rows %}
+ <p>You have not posted a private tender yet.{% if not verified %} First, <a href="/private/access">get your company verified</a>.{% endif %}</p>
+{%- else %}
+ <ul class=pvlist>
+ {%- for r in rows %}
+  <li><span class="pvpill {{ {'live': 'ok', 'held': 'warn', 'rejected': 'bad', 'removed': 'bad'}.get(r.status, '') }}">{{ labels.get(r.status, r.status) }}</span>
+   <a href="{{ '/private/%d/review'|format(r.id) if r.status == 'draft' else '/private/%d'|format(r.id) }}"><b>{{ r.title }}</b></a>
+   <small>Closes {{ r.deadline|short_date }}</small></li>
+ {%- endfor %}
+ </ul>
+{%- endif %}
+</section>
+</div></section>{% endblock %}

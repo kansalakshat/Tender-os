@@ -194,6 +194,103 @@ class CompanyDocument(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class BuyerAccessRequest(Base):
+    """A company's request to post private tenders, and the team's answer.
+
+    One row per company, reused when it asks again. The papers are the
+    company's own company_documents rows ({kind: document id}); the files stay in
+    R2. A company may post private tenders while status is "approved".
+    See app/private_tenders.py and migration 0020.
+    """
+
+    __tablename__ = "buyer_access_requests"
+    __table_args__ = (
+        Index("ix_buyer_access_requests_status", "status", "updated_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, unique=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # pending|changes|approved|rejected|revoked
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="pending",
+                                        server_default="pending")
+    gstin: Mapped[str] = mapped_column(Text, nullable=False)
+    contact_name: Mapped[str] = mapped_column(Text, nullable=False)
+    contact_role: Mapped[str] = mapped_column(Text, nullable=False)
+    phone: Mapped[str] = mapped_column(Text, nullable=False)
+    work_kinds: Mapped[list] = mapped_column(JSONType, default=list, server_default="[]")
+    yearly: Mapped[str | None] = mapped_column(Text)
+    papers: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
+    # What the website checked by itself: [{"label", "ok", "detail"}]
+    checks: Mapped[list] = mapped_column(JSONType, default=list, server_default="[]")
+    reason: Mapped[str | None] = mapped_column(Text)       # shown to the user
+    team_note: Mapped[str | None] = mapped_column(Text)    # staff only
+    decided_by: Mapped[str | None] = mapped_column(Text)   # the staff email
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PrivateTender(Base):
+    """A tender a verified company posts on Tenderleo.
+
+    Kept here, apart from `tenders`, until it passes the checks: nothing in a
+    draft or a held tender can reach a public page. Going live writes a normal
+    Tender row (source "Tenderleo private") and links it in `tender_id`. The
+    contact person, phone and site address stay only in this table.
+    """
+
+    __tablename__ = "private_tenders"
+    __table_args__ = (
+        Index("ix_private_tenders_company", "company_id", "created_at"),
+        Index("ix_private_tenders_status", "status"),
+        Index("ix_private_tenders_tender", "tender_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    # draft|held|live|rejected|removed
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="draft",
+                                        server_default="draft")
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    work: Mapped[str] = mapped_column(Text, nullable=False)
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    unit: Mapped[str | None] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+    district: Mapped[str | None] = mapped_column(Text)
+    site_address: Mapped[str | None] = mapped_column(Text)
+    deadline: Mapped[date] = mapped_column(Date, nullable=False)
+    questions_until: Mapped[date | None] = mapped_column(Date)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    duration_months: Mapped[int | None] = mapped_column(Integer)
+    budget_min: Mapped[Decimal | None] = mapped_column(Numeric)
+    budget_max: Mapped[Decimal | None] = mapped_column(Numeric)
+    emd: Mapped[Decimal | None] = mapped_column(Numeric)
+    payment_terms: Mapped[str | None] = mapped_column(Text)
+    min_turnover: Mapped[Decimal | None] = mapped_column(Numeric)
+    min_years: Mapped[int | None] = mapped_column(Integer)
+    similar_work: Mapped[Decimal | None] = mapped_column(Numeric)
+    must_have: Mapped[str | None] = mapped_column(Text)
+    preferred: Mapped[str | None] = mapped_column(Text)
+    contact_name: Mapped[str] = mapped_column(Text, nullable=False)
+    contact_email: Mapped[str] = mapped_column(Text, nullable=False)
+    contact_phone: Mapped[str | None] = mapped_column(Text)
+    # The last automatic check: [{"label", "ok", "detail"}]
+    checks: Mapped[list] = mapped_column(JSONType, default=list, server_default="[]")
+    hold_reason: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str | None] = mapped_column(Text)
+    tender_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tenders.id", ondelete="SET NULL"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    live_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class BidResult(Base):
     """One finished GeM bid: who bid, at what price, who won. The one exception to
     "only active tenders": kept apart from `tenders`, only result fields, and only
