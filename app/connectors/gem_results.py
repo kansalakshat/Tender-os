@@ -1,12 +1,21 @@
 """GeM bid results (L1/L2/L3, award value) into `bid_results`. CONTRACT.md.
 
-Owned by the `bids` worker. Run with `tenders fetch-results`.
+Run with `tenders fetch-results`; gem_deep.py runs it after its document pass.
+
+Where the results are: /all-bids, with the page's own "Bid/RA Status" choice and its
+"Bid/RA Awarded" box ticked, lists awarded bids. Each row the page receives carries the
+bid's internal id, and /bidding/bid/getBidResultView/<id> is its public result page: no
+login, no CAPTCHA. The list is read in a browser, as gem.py reads it (the rows come from
+a POST the page signs itself); the result pages are plain GETs. Every request takes its
+turn from gem_pace, shared with the listing crawl and the document readers.
 """
 from __future__ import annotations
 
 import html as htmllib
+import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from typing import Iterator
 
 # Page headline: "RA Number: GEM/2026/R/782534" or "Bid Number: GEM/2026/B/1234567".
 _NUMBER = re.compile(r"(?:RA|Bid)\s*Number:\s*(?:<[^>]+>\s*)*(GEM/\d{4}/[A-Z]/\d+)", re.I)
@@ -86,6 +95,189 @@ def parse_result(page: str, url: str) -> dict | None:
     }
 
 
+log = logging.getLogger(__name__)
+
+RESULT_PATH = "/bidding/bid/getBidResultView/"
+# The bids /all-bids receives, kept as the page draws them. Set by the page's
+# own POST to /all-bids-data; nothing here builds or signs that request.
+_DATA = "/all-bids-data"
+# Pages in a row with nothing inside the window before the walk stops: the list is
+# newest first, so after a few the rest are older still.
+STALE_PAGES = 5
+
+
+def first(v):
+    """Solr hands every field back as a one-item list."""
+    return v[0] if isinstance(v, list) and v else v
+
+
+def awarded(doc: dict) -> dict | None:
+    """One /all-bids-data row -> {"id", "number", "end"}; None without an id."""
+    bid_id, number = first(doc.get("b_id")), first(doc.get("b_bid_number"))
+    if not bid_id or not number:
+        return None
+    end = str(first(doc.get("final_end_date_sort")) or "")[:10]
+    try:
+        end_day = date.fromisoformat(end)
+    except ValueError:
+        end_day = None
+    return {"id": str(bid_id), "number": str(number), "end": end_day}
+
+
+def _results_connector():
+    from .base import BaseConnector
+    from .gem import LISTING_PATH, SORT
+
+    class GeMResults(BaseConnector):
+        source_name = "GeM results"
+        base_url = "https://bidplus.gem.gov.in"
+        license = "public-published"
+        paths = (LISTING_PATH, RESULT_PATH)
+        requires_browser = True
+
+        def fetch_batch(self, since):            # not a tender source; see pages()
+            return iter(())
+
+        def normalize(self, raw):
+            raise NotImplementedError
+
+        def pages(self, max_pages: int) -> Iterator[list[dict]]:
+            """Awarded bids, newest first, one list per listing page."""
+            from playwright.sync_api import sync_playwright
+
+            from .. import gem_pace
+            from ..compliance import user_agent
+
+            seen: list[dict] = []
+
+            def on_response(resp):
+                if resp.url.startswith(self.base_url + _DATA):
+                    try:
+                        seen.append(resp.json())
+                    except Exception:
+                        pass
+
+            def answer(action) -> list[dict]:
+                """Do `action` and return the rows of the list it brings."""
+                before = len(seen)
+                gem_pace.wait()
+                action()
+                for _ in range(60):
+                    if len(seen) > before:
+                        gem_pace.answered()
+                        docs = (seen[-1].get("response") or {}).get("response") or {}
+                        return [r for r in map(awarded, docs.get("docs") or []) if r]
+                    page.wait_for_timeout(500)
+                gem_pace.dropped()
+                raise RuntimeError("GeM did not send the list")
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                try:
+                    page = browser.new_context(user_agent=user_agent()).new_page()
+                    page.on("response", on_response)
+                    answer(lambda: page.goto(self.base_url + LISTING_PATH,
+                                             wait_until="domcontentloaded", timeout=60_000))
+                    # The page's own choices, as a visitor makes them: the status
+                    # view, then its "awarded" box, newest first.
+                    # Choosing the view only unlocks its boxes; it may load nothing.
+                    gem_pace.wait()
+                    page.locator("label:has(#bidrastatus)").first.click()
+                    page.wait_for_timeout(3000)
+                    page.evaluate(f"window.filter.sort = '{SORT}'")
+                    yield answer(lambda: page.locator("label:has(#bid_awarded)").first.click())
+                    for n in range(2, max_pages + 1):
+                        rows = answer(lambda: page.evaluate(f"loadBids({n})"))
+                        if not rows:
+                            return
+                        yield rows
+                finally:
+                    browser.close()
+
+    return GeMResults
+
+
+def save(db, rows: list[dict]) -> int:
+    """Upsert by bid_number in one statement; returns how many were written."""
+    from ..models import BidResult, utcnow
+    if not rows:
+        return 0
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    stmt = insert(BidResult).values(rows)
+    keep = ("item", "buyer", "department", "quantity", "bid_end_date", "award_value",
+            "bidders", "result_url")
+    db.execute(stmt.on_conflict_do_update(
+        index_elements=["bid_number"],
+        set_={**{k: stmt.excluded[k] for k in keep}, "fetched_at": utcnow()}))
+    return len(rows)
+
+
+def fetch_results(months: int = 6, max_pages: int | None = None, dry_run: bool = False,
+                  connector=None, session_factory=None) -> dict:
+    """Read awarded bids newest first until a few pages fall outside the window, store
+    the results not yet held, and delete those older than `months`."""
+    import httpx
+    from sqlalchemy import delete, select
+
+    from .. import gem_pace
+    from ..db import SessionLocal
+    from ..models import BidResult, today_ist
+
+    session_factory = session_factory or SessionLocal
+    conn = connector or _results_connector()()
+    conn._approval()
+    if not conn.check_robots_allowed(conn.paths):
+        raise RuntimeError(f"not read: {conn.robots_reason}")
+    cutoff = today_ist() - timedelta(days=30 * months)
+    counts = {"listed": 0, "new": 0, "read": 0, "stored": 0, "failed": 0, "purged": 0}
+    stale = 0
+    with session_factory() as db:
+        for listed in conn.pages(max_pages or 10_000):
+            counts["listed"] += len(listed)
+            fresh = [b for b in listed if b["end"] is None or b["end"] >= cutoff]
+            stale = 0 if fresh else stale + 1
+            if stale >= STALE_PAGES:
+                break
+            held = set(db.scalars(select(BidResult.bid_number).where(
+                BidResult.bid_number.in_([b["number"] for b in fresh]))))
+            rows = []
+            for bid in (b for b in fresh if b["number"] not in held):
+                counts["new"] += 1
+                url = conn.base_url + RESULT_PATH + bid["id"]
+                gem_pace.wait()
+                try:
+                    resp = conn._client.get(url)
+                    resp.raise_for_status()
+                except httpx.HTTPError as exc:
+                    gem_pace.dropped()
+                    counts["failed"] += 1
+                    log.warning("result %s: %s", bid["number"], exc)
+                    continue
+                gem_pace.answered()
+                row = parse_result(resp.text, url)
+                counts["read"] += 1
+                if row:
+                    rows.append(row)
+            if not dry_run:
+                counts["stored"] += save(db, rows)
+                db.commit()                      # page by page: nothing waits on GeM open
+        if not dry_run:
+            counts["purged"] = db.execute(
+                delete(BidResult).where(BidResult.bid_end_date < cutoff)).rowcount or 0
+            db.commit()
+    conn.close()
+    return counts
+
+
 def cmd_fetch_results(args) -> int:
-    print("fetch-results is not built yet")
-    return 1
+    try:
+        counts = fetch_results(months=args.months, max_pages=args.max_pages,
+                               dry_run=args.dry_run)
+    except Exception as exc:
+        print(f"fetch-results failed: {exc}")
+        return 1
+    print("fetch-results: " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+    return 0
