@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{#- Post a private tender, before the company may post: the request for access
+    with its papers, or where that request stands. Drawn to the canvas boards
+    "Private tender A" and "B". The files go through the documents upload
+    (POST /profile/documents); static/js/private.js sends the request. -#}
+{%- set ref = 'PTR-%04d'|format(req.id) if req else '' -%}
+{% block body %}<section class=pv><div class=wrap>
+<p class=pvkick>More &middot; Private tenders</p>
+<h1 class=pvh1>Post a private tender</h1>
+
+{% if show_form %}
+<section class=pvhero aria-labelledby=pvhh>
+ <div class=pvherotxt>
+  <span class=pvlock>{{ icon('lock-simple') }}</span>
+  <div><h2 id=pvhh>First, get your company verified</h2>
+  <p>To keep fake tenders out, only verified companies can post. You do this <b>once</b>.
+   After our team approves you, you can post private tenders any time.</p></div>
+ </div>
+ <ol class=pvflow>
+  <li class=on><span>Now</span><b>Send your papers</b><small>About 5 minutes</small></li>
+  <li><span>Then</span><b>Our team checks</b><small>Within 1 working day</small></li>
+  <li><span>After that</span><b>Post any time</b><small>No more checks of you</small></li>
+ </ol>
+</section>
+
+{%- if req and req.status == 'changes' %}
+<div class="pvnote warn" role=status><b>Our team needs one change.</b> {{ req.reason }}</div>
+{%- elif req and req.status in ('rejected', 'revoked') %}
+<div class=pvnote role=status><b>You can apply again.</b> Last time: {{ req.reason }}</div>
+{%- endif %}
+
+{% if not enabled %}
+<div class=pvnote role=status><b>Paper upload is coming soon.</b> You will be able to ask for access here
+ as soon as it is ready.</div>
+{% else %}
+<div class=pvgrid>
+<form id=pvaccess class="pvcard pvmain" novalidate data-required="{{ required }}">
+ <h2>Request access to post private tenders</h2>
+ <p class=pvsub>Takes about 5 minutes if you have your papers ready.</p>
+
+ <h3 class=pvstep><span>1</span>About your company</h3>
+ <div class=pvcols>
+  <label class=pvf><span>GSTIN <em>*</em></span>
+   <input name=gstin required maxlength=15 autocomplete=off spellcheck=false
+     value="{{ req.gstin if req else '' }}" placeholder="23ABCDE1234F1Z5"></label>
+  <div class=pvf><span>Company name</span><p class=pvro>{{ company.name }}</p>
+   <small>From your profile. <a href="/profile">Change it there</a> if it is not your legal name.</small></div>
+ </div>
+
+ <h3 class=pvstep><span>2</span>Who is asking</h3>
+ <div class=pvcols>
+  <label class=pvf><span>Your name <em>*</em></span>
+   <input name=contact_name required maxlength=80 autocomplete=name value="{{ req.contact_name if req else '' }}"></label>
+  <label class=pvf><span>Your role <em>*</em></span>
+   <input name=contact_role required maxlength=80 placeholder="Owner, Director, Admin Manager"
+     value="{{ req.contact_role if req else '' }}"></label>
+  <label class=pvf><span>Mobile <em>*</em></span>
+   <input name=phone required inputmode=tel autocomplete=tel maxlength=16 value="{{ req.phone if req else '' }}"
+     placeholder="98260 41234"></label>
+  <div class=pvf><span>Account email</span><p class=pvro>{{ user.email }}
+   {%- if user.email_verified %} <b class=pvok>{{ icon('check') }}Verified</b>{% endif %}</p></div>
+ </div>
+
+ <h3 class=pvstep><span>3</span>Upload your papers</h3>
+ <p class=pvsub>PDF, JPG or PNG, up to 4 MB each. Only the Tenderleo team sees these.</p>
+ <ul class=pvpapers>
+ {%- for p in papers %}
+  <li class="pvpaper{{ ' done' if p.doc }}" data-kind="{{ p.kind }}" data-doc-type="{{ p.doc_type }}"
+      data-label="{{ p.label }}" data-required="{{ 'yes' if p.required else 'no' }}"
+      data-doc-id="{{ p.doc.id if p.doc else '' }}">
+   <span class=pvlet aria-hidden=true>{{ p.label[0] }}</span>
+   <span class=pvptxt><b>{{ p.label }} <em class="{{ 'req' if p.required else 'opt' }}">{{ 'Required' if p.required else 'Optional' }}</em></b>
+    <small>{{ p.help }}</small>
+    {%- if p.kind == 'authorisation' %}<a href="/private/letter.txt">Download our letter format</a>{% endif %}</span>
+   <label class=pvdrop><input type=file accept="application/pdf,image/jpeg,image/png" aria-label="{{ p.label }}">
+    <span class=pvstate>{% if p.doc %}{{ icon('check') }}{{ p.doc.filename }}{% else %}Choose a file{% endif %}</span>
+    <span class=pvact>{{ 'Change' if p.doc else 'Upload' }}</span>
+    <progress max=100 value=0 hidden></progress></label>
+  </li>
+ {%- endfor %}
+ </ul>
+
+ <h3 class=pvstep><span>4</span>What will you post?</h3>
+ <fieldset class=pvchips><legend class=pvleg>Kinds of work</legend>
+ {%- for w in works %}<label class=pvchip><input type=checkbox name=work_kinds value="{{ w }}"
+   {%- if req and w in (req.work_kinds or []) %} checked{% endif %}><span>{{ w }}</span></label>{% endfor %}
+ </fieldset>
+ <fieldset class=pvchips><legend class=pvleg>About how many tenders a year?</legend>
+ {%- for y in yearly %}<label class=pvchip><input type=radio name=yearly value="{{ y }}"
+   {%- if req and req.yearly == y %} checked{% endif %}><span>{{ y }}</span></label>{% endfor %}
+ </fieldset>
+
+ <label class=pvagree><input type=checkbox name=agree>
+  <span>These papers are true and I am allowed to act for this company. I understand that fake papers mean the account is closed for good.</span></label>
+
+ <div class=pvfoot>
+  <a class="hbtn ghost" href="/profile/documents">See all your documents</a>
+  <span class=pvsend><span id=pvleft class=pvleft role=status></span>
+   <button class=hbtn type=submit>Send request</button></span>
+ </div>
+ <p id=pverr class=pverr role=alert></p>
+</form>
+
+<aside class=pvside>
+ <section class=pvcard>
+  <h3>Your progress</h3>
+  <p class=pvbig><b id=pvdone>0</b> <span>of {{ required }} required papers</span></p>
+  <progress id=pvbar class=pvbar max="{{ required }}" value=0></progress>
+  <ul class=pvtodo>{% for p in papers if p.required %}<li data-todo="{{ p.kind }}">{{ p.label }}</li>{% endfor %}</ul>
+ </section>
+ <section class=pvcard>
+  <h3>Who sees your papers</h3>
+  <p>Only the Tenderleo verification team. Never bidders, never other users. Files are stored privately.</p>
+ </section>
+ <section class="pvcard dash">
+  <h3>Why we ask</h3>
+  <ul><li>Stops fake tenders and EMD scams</li>
+   <li>Your tenders get a <b class=pvok>{{ icon('check') }}Verified buyer</b> badge, so more good companies bid</li>
+   <li>After approval, a tender goes live within minutes of an automatic check</li></ul>
+ </section>
+</aside>
+</div>
+<script defer src="{{ asset('js/private.js') }}"></script>
+{% endif %}
+
+{% else %}
+{#- Waiting, turned down, or taken back. -#}
+<div class=pvgrid>
+<section class="pvcard pvmain">
+ <div class=pvtop>
+  <div>
+  {%- if req.status == 'pending' %}<span class="pvpill warn">Under review</span>
+   <h2>Your request is with our team</h2>
+   <p class=pvsub>We will email you as soon as we decide. Usually within 1 working day.</p>
+  {%- elif req.status == 'rejected' %}<span class="pvpill bad">Not approved</span>
+   <h2>We could not verify this company</h2>
+  {%- else %}<span class="pvpill bad">Access taken back</span>
+   <h2>Your access to post private tenders was taken back</h2>
+  {%- endif %}
+  </div>
+  <p class=pvref>Request ID<b>{{ ref }}</b></p>
+ </div>
+ {%- if req.status in ('rejected', 'revoked') %}
+ <div class="pvnote bad"><b>Reason:</b> {{ req.reason }}</div>
+ <p>{% if reapply_on %}You can send a new request from {{ reapply_on|short_date }}. {% endif %}
+  If you think this is a mistake, write to us with your request ID.</p>
+ {%- else %}
+ <ol class=pvline>
+  <li class=done><b>Request sent</b><small>{{ req.updated_at|ist_date|short_date }}, {{ req.updated_at|ist_time }}</small>
+   <span>{{ company.name }} &middot; {{ req.papers|length }} papers</span></li>
+  <li class=done><b>Automatic checks done</b>
+   <span>{{ req.checks|selectattr('ok')|list|length }} of {{ req.checks|length }} passed. Our team looks at anything that did not.</span></li>
+  <li class=now><b>Our team is checking your papers</b>
+   <span>A person from the Tenderleo team looks at each paper. Only they can approve you.</span></li>
+  <li><b>Approved</b><span>You can post private tenders any time. No more checks of your company.</span></li>
+ </ol>
+ {%- endif %}
+</section>
+<aside class=pvside>
+ <section class="pvcard navy">
+  <h3>What our team checks</h3>
+  <ul><li>The papers are clear and not edited</li><li>Names match across GST, PAN and registration</li>
+   <li>The letter is signed by the owner or a director</li><li>Your photo ID matches your name</li></ul>
+ </section>
+ <section class=pvcard>
+  <h3>Meanwhile</h3>
+  <p>Keep your <a href="/profile/documents">documents</a> and <a href="/profile">profile</a> up to date.</p>
+ </section>
+</aside>
+</div>
+{% endif %}
+</div></section>{% endblock %}

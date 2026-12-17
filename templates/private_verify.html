@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{#- The last step before a private tender is sent: the 4-digit code emailed to
+    the account, so the person sending it is the one who owns the account. The
+    token is signed and holds only a keyed hash of the code. -#}
+{% block body %}<section class=pv><div class=wrap>
+<p class=pvkick>More &middot; Private tenders</p>
+<h1 class=pvh1>Post a private tender</h1>
+
+<div class=pvgrid>
+<section class="pvcard pvmain pvcode">
+ <span class=pvlock>{{ icon('lock-simple') }}</span>
+ <h2>Enter the 4-digit code</h2>
+ <p>We emailed a code to <b>{{ email }}</b>. It works for {{ minutes }} minutes.
+  Your tender is sent for review only after this.</p>
+ <div class=pvtitle><b>{{ p.title }}</b></div>
+ <form method=post action="/private/{{ p.id }}/submit" class=pvcodeform>
+  <input type=hidden name=agree value=yes>
+  <input type=hidden name=token value="{{ token }}">
+  <label class=pvf><span>Code from the email</span>
+   <input name=code required inputmode=numeric pattern="[0-9]{4}" maxlength=4 minlength=4
+     autocomplete=one-time-code autofocus{% if error %} aria-invalid=true aria-describedby=codeerr{% endif %}></label>
+  {%- if error %}<p class=pverr id=codeerr role=alert>{{ error }}</p>{% endif %}
+  <p class=pvacts><button class=hbtn type=submit>Verify and send for review</button></p>
+ </form>
+ <form method=post action="/private/{{ p.id }}/submit" class=pvfoot>
+  <input type=hidden name=agree value=yes>
+  <span class=pvsub>No email? Check spam, or</span>
+  <span class=pvsend><button class="hbtn ghost" type=submit>Send a new code</button>
+   <a class="hbtn ghost" href="/private/{{ p.id }}/review">Back</a></span>
+ </form>
+</section>
+<aside class=pvside>
+ <section class="pvcard navy">
+  <h3>Why a code?</h3>
+  <ul><li>It shows the tender is sent by the person who owns this account.</li>
+   <li>Nobody else can post in your company's name, even with a shared laptop.</li></ul>
+ </section>
+</aside>
+</div>
+</div></section>{% endblock %}

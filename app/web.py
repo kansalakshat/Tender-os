@@ -57,7 +57,7 @@ from .matching import (
     strict_set,
     STRICT_LABELS,
 )
-from .models import Company, CompanyDocument, ConnectorRun, SavedSearch, Source, Tender, User, WishlistItem, ist, today_ist, utcnow
+from .models import Company, CompanyDocument, ConnectorRun, PrivateTender, SavedSearch, Source, Tender, User, WishlistItem, ist, today_ist, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -277,6 +277,8 @@ WORKS = (
     ("जनशक्ति", "Manpower", "Manpower", "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21c0-4 2.7-7 6-7s6 3 6 7M7 8h10"),
 )
 _env.globals["WORKS"] = WORKS
+# The source of tenders companies post on Tenderleo themselves (app/private_tenders.py).
+PRIVATE_SOURCE = "Tenderleo private"
 # More kinds of work the Competitors page lists after those: (Hindi, English, icon path).
 MORE_WORKS = (
     ("रेलवे", "Railways", "M7 3h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM5 10h14M9 19l-2 2M15 19l2 2M8.5 13h.01M15.5 13h.01"),
@@ -1336,6 +1338,14 @@ def tender_detail(
     # where the request's own host is Vercel's internal one.
     page_url = (os.environ.get("PUBLIC_BASE_URL") or str(request.base_url)).rstrip("/") \
         + f"/t/{t.id}"
+    # Posted on Tenderleo by a verified company: who to send a bid to. The email
+    # is for signed-in visitors only; the phone and site address are never shown.
+    private = None
+    if src is not None and src.name == PRIVATE_SOURCE:
+        row = db.execute(select(PrivateTender.contact_name, PrivateTender.contact_email)
+                         .where(PrivateTender.tender_id == t.id)).first()
+        private = {"name": row[0] if row and user else "",
+                   "email": row[1] if row and user else ""}
     return render(
         "tender.html", title=t.title[:60], t=t, company=company, raw=raw,
         state=state, city=city, tmap=tender_map(state, city), today=today, page_url=page_url,
@@ -1361,6 +1371,7 @@ def tender_detail(
         licence=src.license if src else "see /sources",
         search_url=_portal_url(src),
         cppp_box=bool(src and src.name == "CPPP" and _cppp_can_open(t, raw)),
+        private=private,
     )
 
 

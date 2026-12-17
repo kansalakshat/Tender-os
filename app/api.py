@@ -58,6 +58,7 @@ from .schemas import (
 from .web import asset, render, router as web_router
 from .bids import router as bids_router
 from .documents import router as documents_router
+from .private_tenders import router as private_router
 
 log = logging.getLogger(__name__)
 
@@ -233,6 +234,7 @@ def docs() -> HTMLResponse:
 
 app.include_router(web_router)
 app.include_router(documents_router)
+app.include_router(private_router)
 app.include_router(bids_router)
 
 

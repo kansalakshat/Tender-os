@@ -37,7 +37,8 @@
    <h1 class=txtitle>{{ t.title }}</h1>
    <p class=txwho>
     <span>{{ icon('buildings') }}{% if t.organization %}<a href="/buyer?name={{ t.organization|urlquote }}">{{ t.organization }}</a>{% else %}Unnamed buyer{% endif %}</span>
-    {%- if fx.Source %}<span>{{ icon('bank') }}{{ fx.Source }}</span>{% endif %}
+    {%- if private is not none %}<span class=pvtag>Private</span><span class=pvbadge>{{ icon('check') }}Verified buyer</span>
+    {%- elif fx.Source %}<span>{{ icon('bank') }}{{ fx.Source }}</span>{% endif %}
     {%- if city or state %}<span>{{ icon('map-pin') }}{% if city %}{{ city }}{{ ', ' if state }}{% endif %}{% if state %}<a href="/browse?state={{ state|urlquote }}">{{ state }}</a>{% endif %}</span>{% endif %}
    </p>
   </div>
@@ -57,7 +58,8 @@
  <div class="tactions txacts">
   {%- if document %}<a class=hbtn href="{{ document.url }}" target=_blank rel="noopener noreferrer" download>{{ icon('download') }}Download</a>
   {%- elif document_locked %}<a class=hbtn href="{{ login_url }}">{{ icon('lock-simple') }}Sign in to download</a>{% endif %}
-  {%- if cppp_box %}<a class="hbtn ghost" href="#cpppBox" data-tab-jump=documents>{{ icon('arrow-up-right') }}View on portal</a>
+  {%- if private is not none %}<a class="hbtn ghost" href="#privateBid" data-tab-jump=documents>{{ icon('arrow-right') }}How to bid</a>
+  {%- elif cppp_box %}<a class="hbtn ghost" href="#cpppBox" data-tab-jump=documents>{{ icon('arrow-up-right') }}View on portal</a>
   {%- else %}<a class="hbtn ghost" href="{{ search_url }}" target=_blank rel="noopener noreferrer">{{ icon('arrow-up-right') }}View on portal</a>{% endif %}
   <a class="hbtn ghost wa" href="{{ share_url }}" target=_blank rel="noopener noreferrer">{{ icon('share') }}Share on WhatsApp</a>
   <button class="hbtn ghost" type=button data-action=copy data-copy="{{ page_url }}">Copy link</button>
@@ -93,6 +95,14 @@
    <h2>Tender Overview</h2>
    <dl class=txtable>
     <div><dt>Work Description</dt><dd>{{ t.title }}</dd></div>
+    {%- if private is not none %}
+    {%- if raw.get('scope') %}<div><dt>Scope of Work</dt><dd>{{ raw.get('scope') }}</dd></div>{% endif %}
+    {%- if raw.get('quantity') %}<div><dt>Quantity</dt><dd>{{ raw.get('quantity') }}</dd></div>{% endif %}
+    {%- if raw.get('budget_range') %}<div><dt>Budget</dt><dd>{{ raw.get('budget_range') }}</dd></div>{% endif %}
+    {%- if raw.get('payment_terms') %}<div><dt>Payment Terms</dt><dd>{{ raw.get('payment_terms') }}</dd></div>{% endif %}
+    {%- if raw.get('must_have') %}<div><dt>Must Have</dt><dd>{{ raw.get('must_have') }}</dd></div>{% endif %}
+    {%- if raw.get('preferred') %}<div><dt>Preferred</dt><dd>{{ raw.get('preferred') }}</dd></div>{% endif %}
+    {%- endif %}
     {%- if sectors %}<div><dt>Category</dt><dd>{{ sectors|join(', ') }}</dd></div>{% endif %}
     {%- if city or state %}<div><dt>Location</dt><dd>{{ [city, state]|select|join(', ') }}</dd></div>{% endif %}
     <div><dt>Tender ID</dt><dd class=mono>{{ ref }}</dd></div>
@@ -212,7 +222,24 @@
  <p class=hint>Hosted by the portal. We only read the addresses out of the PDF.</p>
 {% endif %}
 </div>{% endif %}
-{% if cppp_box %}
+{% if private is not none %}
+{#- Posted on Tenderleo by a verified company. Bids go to its email, which is
+    shown to signed-in visitors only; the phone and site address never are. #}
+<div class=sourcebox id=privateBid>
+ <h2>How to bid</h2>
+ <p>{{ t.organization }} posted this tender on Tenderleo. Our team verified the company's papers before it could post.</p>
+ {%- if private.email %}
+ <p>Send your offer and documents to <b>{{ private.name }}</b> at
+  <a href="mailto:{{ private.email }}?subject={{ ('Bid: ' ~ t.title[:80])|urlencode }}">{{ private.email }}</a>
+  before {{ fx.get('Bids close') }}.</p>
+ {%- elif signed_in %}
+ <p>The buyer's contact is not available any more. This tender may have been withdrawn.</p>
+ {%- else %}
+ <p><a class="btn primary" href="{{ login_url }}">{{ icon('lock-simple') }}Sign in to see where to send your bid</a></p>
+ <p class=hint>Free account. You come straight back to this tender.</p>
+ {%- endif %}
+</div>
+{% elif cppp_box %}
 {#- Starts a cloud browser only when the visitor clicks, so looking at a tender costs
     nothing. The details then open here. See app/cppp_relay.py. #}
 <div class=sourcebox id=cpppBox>
@@ -252,7 +279,7 @@
 {%- if not closed %}
 <div class=participate>
  <div><h2>Ready to participate?</h2>
- <p class=hint>Download the tender documents, gather the paperwork above, and submit your bid on the portal before {{ fx.get('Bids close') }}.</p></div>
+ <p class=hint>{% if private is not none %}Gather the paperwork above and send your offer to the buyer before {{ fx.get('Bids close') }}.{% else %}Download the tender documents, gather the paperwork above, and submit your bid on the portal before {{ fx.get('Bids close') }}.{% endif %}</p></div>
  <a class=btn href="#overview-top" data-ready-jump>Ready to fill this tender{{ icon('arrow-right') }}</a>
 </div>
 {%- endif %}

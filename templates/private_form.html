@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{#- The private tender form: steps 1 to 4 on one page, then a review page
+    (step 5). Drawn to the canvas board "Post a private tender, step 1". Works
+    without JavaScript; private.js only narrows the district list to the state. -#}
+{%- macro err(name) %}{% if errors.get(name) %}<small class=pverr id="e-{{ name }}">{{ errors[name] }}</small>{% endif %}{% endmacro -%}
+{%- macro bad(name) %}{% if errors.get(name) %} aria-invalid=true aria-describedby="e-{{ name }}"{% endif %}{% endmacro -%}
+{%- macro field(name, label, required=false, type='text', hint='', extra='') -%}
+<label class=pvf><span>{{ label }}{% if required %} <em>*</em>{% else %} <i>(optional)</i>{% endif %}</span>
+ <input name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"{% if required %} required{% endif %}{{ bad(name) }} {{ extra|safe }}>
+ {%- if hint %}<small>{{ hint }}</small>{% endif %}{{ err(name) }}</label>
+{%- endmacro -%}
+{% block body %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick>More &middot; Private tenders</p>
+ <h1 class=pvh1>Post a private tender</h1>
+ <p class=pvsub>Put your work out for bids. Matching companies see it in Live Tenders and in their matches.</p></div>
+ <p class=pvtags><span class="pvpill ok">{{ icon('check') }}Verified buyer</span>
+  <span class=pvpill>Live within minutes after an automatic check</span></p>
+</div>
+{% if errors %}<div class="pvnote bad" role=alert><b>Please fix {{ errors|length }} thing{{ '' if errors|length == 1 else 's' }} below.</b></div>{% endif %}
+
+<div class=pvgrid3>
+<nav class="pvcard pvsteps" aria-label=Steps>
+ <a href="#s1"><span>1</span><b>What you need</b><small>Title, work, scope, place</small></a>
+ <a href="#s2"><span>2</span><b>Dates and money</b><small>Deadline, budget, EMD</small></a>
+ <a href="#s3"><span>3</span><b>Who can bid</b><small>Turnover, experience, papers</small></a>
+ <a href="#s4"><span>4</span><b>Contact</b><small>Where bids come in</small></a>
+ <a href="#s5" class=off><span>5</span><b>Review and send</b><small>Check, then send for review</small></a>
+</nav>
+
+<form class="pvcard pvmain" method=post action="/private/save" id=pvform>
+ {%- if pid %}<input type=hidden name=id value="{{ pid }}">{% endif %}
+ <section id=s1>
+  <p class=pvsub>Step 1 of 5</p>
+  <h2>What do you need?</h2>
+  {{ field('title', 'Tender title', true, hint='Say what, where and for how long. 20 to 150 characters.', extra='minlength=20 maxlength=150') }}
+  <label class=pvf><span>Kind of work <em>*</em></span>
+   <select name=work required{{ bad('work') }}><option value="">Pick one</option>
+   {%- for w in works %}<option{% if values.get('work') == w %} selected{% endif %}>{{ w }}</option>{% endfor %}</select>{{ err('work') }}</label>
+  <label class=pvf><span>Scope of work <em>*</em></span>
+   <textarea name=scope rows=5 required minlength=40 maxlength=4000{{ bad('scope') }}>{{ values.get('scope', '') }}</textarea>
+   <small>Numbers help: people, area, quantity, shifts. Do not write phone numbers or emails here.</small>{{ err('scope') }}</label>
+  <div class=pvcols>
+   {{ field('quantity', 'Quantity', type='number', extra='min=0 step=any inputmode=decimal') }}
+   <label class=pvf><span>Unit <i>(optional)</i></span>
+    <select name=unit{{ bad('unit') }}><option value="">None</option>
+    {%- for u in units %}<option{% if values.get('unit') == u %} selected{% endif %}>{{ u }}</option>{% endfor %}</select>{{ err('unit') }}</label>
+   <label class=pvf><span>State <em>*</em></span>
+    <select name=state id=pvstate required{{ bad('state') }}><option value="">Pick a state</option>
+    {%- for st in states %}<option{% if values.get('state') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}</select>{{ err('state') }}</label>
+   <label class=pvf><span>District <i>(optional)</i></span>
+    <select name=district id=pvdistrict{{ bad('district') }}><option value="">Pick a district</option>
+    {%- for st, ds in districts.items() %}<optgroup label="{{ st }}">
+     {%- for d in ds %}<option{% if values.get('district') == d and values.get('state') == st %} selected{% endif %}>{{ d }}</option>{% endfor %}</optgroup>{% endfor %}</select>{{ err('district') }}</label>
+  </div>
+  {{ field('site_address', 'Site address', hint='Never shown on the tender. Kept for your records.', extra='maxlength=300') }}
+ </section>
+
+ <section id=s2>
+  <p class=pvsub>Step 2 of 5</p>
+  <h2>Dates and money</h2>
+  <div class=pvcols>
+   {{ field('deadline', 'Last date to bid', true, type='date', hint='Give at least 7 days, or a person checks it first.', extra='min=' ~ today.isoformat()) }}
+   {{ field('questions_until', 'Questions until', type='date') }}
+   {{ field('start_date', 'Work starts', type='date') }}
+   {{ field('duration_months', 'Contract period in months', type='number', extra='min=1 max=120 inputmode=numeric') }}
+   {{ field('budget_min', 'Budget from, in rupees', type='number', extra='min=0 step=any inputmode=decimal') }}
+   {{ field('budget_max', 'Budget up to, in rupees', type='number', extra='min=0 step=any inputmode=decimal') }}
+   {{ field('emd', 'EMD in rupees', type='number', hint='Up to 10% of the budget.', extra='min=0 step=any inputmode=decimal') }}
+   {{ field('payment_terms', 'Payment terms', hint='For example: monthly, within 15 days of the invoice', extra='maxlength=300') }}
+  </div>
+ </section>
+
+ <section id=s3>
+  <p class=pvsub>Step 3 of 5</p>
+  <h2>Who can bid</h2>
+  <div class=pvcols>
+   {{ field('min_turnover', 'Annual turnover at least, in rupees', type='number', extra='min=0 step=any inputmode=decimal') }}
+   {{ field('min_years', 'Years in business at least', type='number', extra='min=0 max=100 inputmode=numeric') }}
+   {{ field('similar_work', 'One similar contract of at least, in rupees', type='number', extra='min=0 step=any inputmode=decimal') }}
+  </div>
+  {{ field('must_have', 'Must have', hint='Registrations and licences, for example: GST, PAN, PSARA licence, EPF and ESI', extra='maxlength=500') }}
+  {{ field('preferred', 'Preferred', hint='For example: Udyam (MSE) registered, firms in your state', extra='maxlength=300') }}
+ </section>
+
+ <section id=s4>
+  <p class=pvsub>Step 4 of 5</p>
+  <h2>Contact</h2>
+  <div class=pvcols>
+   {{ field('contact_name', 'Contact person', true, extra='maxlength=80 autocomplete=name') }}
+   {{ field('contact_email', 'Email for bids', true, type='email', hint='Shown to signed-in companies on the tender page.', extra='maxlength=120 autocomplete=email') }}
+   {{ field('contact_phone', 'Phone', type='tel', hint='Kept private. Never shown on the tender.', extra='maxlength=16 inputmode=tel') }}
+  </div>
+ </section>
+
+ <div class=pvfoot id=s5>
+  <span class=pvsub>Nothing is public until you send it and it passes the checks.</span>
+  <button class=hbtn type=submit>Next: check and send{{ icon('arrow-right') }}</button>
+ </div>
+</form>
+
+<aside class=pvside>
+ <section class="pvcard dash">
+  <h3>Tips for more good bids</h3>
+  <ul><li>A clear scope with numbers (people, area, quantity)</li><li>At least 10 days to bid</li>
+   <li>A budget range, even a rough one</li><li>Only the papers you really need</li></ul>
+ </section>
+ <section class=pvcard>
+  <h3>Kept private</h3>
+  <p>Your phone and site address are never shown. Signed-in companies see the contact person and the email for bids.</p>
+ </section>
+ <section class=pvcard>
+  <h3>Your tenders</h3>
+  <p><a href="/private">See all your private tenders</a></p>
+ </section>
+</aside>
+</div>
+</div></section>
+<script defer src="{{ asset('js/private.js') }}"></script>{% endblock %}
