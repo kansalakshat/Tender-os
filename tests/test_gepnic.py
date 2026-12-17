@@ -23,6 +23,8 @@ from app.connectors.gepnic import (
 from app.connectors.otherlists import (
     OTHER_LISTS,
     APConnector,
+    CochinShipyardConnector,
+    IREDAConnector,
     ISROConnector,
     NTPCConnector,
     RVNLConnector,
@@ -133,6 +135,23 @@ def test_telangana_row_gets_the_year_the_page_leaves_out():
     assert TelanganaConnector.parse({**raw, "when": ["December", "10", ""]},
                                     date(2026, 12, 18))["deadline"] == "2026-12-10"
 
+
+
+def test_cochin_shipyard_row_splits_the_run_together_date_and_skips_gem():
+    row = CochinShipyardConnector.parse([["UCSL/MAT/PROJ/2026-27/2190 dt. 07.12.2026", ""],
+                                         ["Procurement of Hooks", ""], ["21-12-20263:30 pm", ""],
+                                         ["21-12-20264:00 pm", ""]])
+    assert (row["title"], row["deadline"]) == ("Procurement of Hooks", "2026-12-21")
+    assert CochinShipyardConnector.parse([["GEM/2026/B/8401217 Dt. 17.12.2026", ""],
+                                          ["Aluminium plates", ""], ["28-12-2026 3:00 pm", ""],
+                                          ["", ""]]) is None
+
+
+def test_ireda_row_keeps_its_view_link():
+    row = IREDAConnector.parse([["1", ""], ["Internal Audit", "/IredaWebPortal/tenders/view/5e17"],
+                                ["NA", ""], ["14/12/2026 15:00 Hrs", ""], ["Download", ""]])
+    assert (row["id"], row["deadline"]) == ("5e17", "2026-12-14")
+    assert row["url"] == "https://www.ireda.in/IredaWebPortal/tenders/view/5e17"
 
 # ---- which portals ----
 

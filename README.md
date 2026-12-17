@@ -34,7 +34,7 @@ Live site: [tender-0s.vercel.app](https://tender-0s.vercel.app)
   Government portals                    Fetching laptop (Mac or Windows)
   ------------------                    --------------------------------
   CPPP  eprocure.gov.in    --browser->  Daily run      (server + job thread)
-  50 one-page portals      --Chromium-> portal_watch.py (all day, stores hourly)
+  52 one-page portals      --Chromium-> portal_watch.py (all day, stores hourly)
                                         Daily run: purge -> every source -> documents -> dedup
   GeM   bidplus.gem.gov.in --Chromium-> gem_deep.py    (1 crawler, pages 501..end,
         bid PDFs           --HTTP-->                    then a document pass)
@@ -163,7 +163,7 @@ job (and by `start fetching`) or by `python run_prod_worker.py --once`:
 | Step | What happens |
 |---|---|
 | Purge | Closed tenders deleted first, so nothing later spends work on rows about to go. |
-| Every source, in turn | CPPP, data.gov.in (switched off), GeM, then the 50 one-page portals, each with a 48-hour `since` window (CPPP ignores it and reads its whole 14-day list). After each source, the documents of the rows it just created are read with `ENRICH_WORKERS` threads (default 6), sharded by id. |
+| Every source, in turn | CPPP, data.gov.in (switched off), GeM, then the 52 one-page portals, each with a 48-hour `since` window (CPPP ignores it and reads its whole 14-day list). After each source, the documents of the rows it just created are read with `ENRICH_WORKERS` threads (default 6), sharded by id. |
 | Older documents | Up to `ENRICH_LIMIT` (4,000) more unread documents, soonest deadline first, 6 workers. |
 | Dedup | Cross-source duplicate linking (below). |
 
@@ -219,6 +219,21 @@ disappears from the product but stays auditable.
 
 Hard-deduping at ingest was rejected deliberately: a wrong merge is
 unrecoverable, a wrong link is one `UPDATE`.
+
+**One buyer, many spellings** (`app/names.py`). Portals spell a buyer their own
+way: "NTPC Limited" and "Ntpc Ltd", "... (CPWD)" and "... cpwd". `name_key()`
+ignores case, punctuation, "M/s", a leading "The" and the common abbreviations
+(Ltd, Pvt, Co, Corpn, Govt, Deptt, ...). The stored names are never rewritten:
+the buyer strip, `/buyers`, `/buyer?name=`, "more from this buyer", the home
+buyer cards, the questionnaire's buyer list and profile matching all group by
+the key. On the 18 Dec 2026 corpus, 2,552 names were 2,477 buyers.
+
+**GeM bid results** (`app/connectors/gem_results.py`, `tenders fetch-results`).
+`/all-bids` with its own "Bid/RA Status" view and "Bid/RA Awarded" box lists
+awarded bids, newest first; each row carries the id of its public result page,
+`/bidding/bid/getBidResultView/<id>`, which is read for L1-L3 sellers and
+prices into `bid_results`. Every request shares GeM's pace (`app/gem_pace.py`).
+Only results not already held are read; rows older than 6 months are deleted.
 
 ### 8. Retention
 
@@ -353,7 +368,7 @@ On the fetching laptop, say **"start fetching"** to Claude Code (the
    yesterday's server and deep crawl, then starts:
    - the server on http://127.0.0.1:8000 with the **Daily run** already going,
    - `gem_deep.py` alongside it,
-   - `portal_watch.py`, re-reading the 50 one-page portals all day,
+   - `portal_watch.py`, re-reading the 52 one-page portals all day,
    - and opens the admin sign-in page.
 
    On the Mac it keeps the machine awake; on Windows keep it plugged in and set
@@ -423,11 +438,11 @@ letting the page issue its own requests.
 | **GeM** — bidplus.gem.gov.in | `gem.py` | Headless Chromium on `/all-bids`, bid PDFs over plain HTTP | ~47k live bids, the bulk of the corpus. Only from a home connection. |
 | **CPPP** — eprocure.gov.in | `cppp.py` | The "Closing within 14 days" tab of `/cppp/#/tendersClosingToday`, central tenders only, read in a browser | The old listing returns 404 since the rebuild. The page's data service uses encrypted requests and a token, so it is not called directly: the connector reads the table a visitor sees. The tab receives its whole list in one response, so turning pages asks CPPP for nothing further. Keeps only tenders still open and ignores `since`, because a tender first appears when it comes within 14 days of closing. An empty table raises an error rather than logging `ok` with 0 tenders. Active Tenders and Tender Search are CAPTCHA-gated and off-limits to crawling. Ceiling: a tender closing more than 14 days out appears later. |
 | **45 GePNIC portals** — 28 states and territories, Defence, PMGSY, central PSUs (`etenders.gov.in`), and the portals of Coal India, IndianOil, NTPC, BHEL, BEL, BEML, Mazagon Dock, GRSE, HSL, Goa Shipyard and MIDHANI | `gepnic.py` (one class, `STATE_INSTANCES` table) | The home page's **Latest Tenders** table, read in a browser | Every GePNIC portal was rebuilt by December 2026; the old `FrontEndListTendersbyDate` answers "session expired" and had been logging `ok` with 0 rows. Every other list (Active, by Closing Date, by Organisation, by Location) asks for a CAPTCHA, so only the newest 10 are open: `portal_watch.py` re-reads them all day to catch each one as it appears. No tender id, buyer or published date on that table; the key is a hash of title and reference number. |
-| **ISRO, NTPC Tender Portal, RVNL, Andhra Pradesh, Telangana** | `otherlists.py` (one class each, on `listpage.py`) | One public page each, in a browser | ISRO and NTPC list every open tender (95 and ~50); AP and Telangana show their newest 15 and 5. Bids also on GeM are skipped. |
+| **ISRO, NTPC Tender Portal, RVNL, Andhra Pradesh, Telangana, Cochin Shipyard, IREDA** | `otherlists.py` (one class each, on `listpage.py`) | One public page each, in a browser | ISRO and NTPC list every open tender (95 and ~50); AP and Telangana show their newest 15 and 5. Bids also on GeM are skipped. |
 | **data.gov.in** | `data_gov_in.py` | Official API, pinned OCDS datasets only (`config/data_gov_in_resources.yaml`) | **Switched off** (`sources.enabled = false`) by the owner on 2026-10-10. |
 
 Checked and not added (reasons in `config/approved_sources.yaml`): IREPS (robots.txt),
-Karnataka (CAPTCHA), Engineers India (copyright policy), SAIL and GAIL.
+Karnataka (CAPTCHA), Engineers India and ESIC (copyright policies), AIIMS (linking policy), HMT, SAIL and GAIL.
 
 ---
 
@@ -540,7 +555,7 @@ app/
     gem.py           bidplus.gem.gov.in (Playwright)
     listpage.py      base for portals read off one page in a browser
     gepnic.py        GePNIC home page + 45 portal instances
-    otherlists.py    ISRO, NTPC, RVNL, AP, Telangana
+    otherlists.py    ISRO, NTPC, RVNL, AP, Telangana, Cochin Shipyard, IREDA
     data_gov_in.py   api.data.gov.in (switched off)
   enrich.py          bid-document reading;  bidpdf.py  GeM PDF parsing
   dedup.py           cross-source duplicate linking

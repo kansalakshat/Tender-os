@@ -183,4 +183,70 @@ class TelanganaConnector(ListPageConnector):
                 "deadline": next_date(f"{month} {day}", today)}
 
 
-OTHER_LISTS = (ISROConnector, NTPCConnector, RVNLConnector, APConnector, TelanganaConnector)
+def _biggest_table(page, url: str) -> list[list]:
+    """Cells of the page's biggest table, each as (text, first link)."""
+    page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_selector("table tr td", timeout=45_000)
+    return page.evaluate(f"""() => {{
+      const t = [...document.querySelectorAll('table')].filter(t => !t.querySelector('table'))
+        .sort((a, b) => b.rows.length - a.rows.length)[0];
+      return [...t.rows].slice(1).map(r => [...r.cells].map(c =>
+        [({_TEXT})(c), c.querySelector('a')?.getAttribute('href') || '']));
+    }}""")
+
+
+class CochinShipyardConnector(ListPageConnector):
+    """Cochin Shipyard's tender list. Its website policy lets the material be
+    reproduced free of charge without specific permission."""
+
+    source_name = "Cochin Shipyard Tenders"
+    base_url = "https://cochinshipyard.in"
+    paths = ("/Tender",)
+    buyer = "Cochin Shipyard Limited"
+
+    @classmethod
+    def read(cls, page) -> list[dict]:
+        rows = _biggest_table(page, cls.base_url + cls.paths[0])
+        return need([r for r in map(cls.parse, rows) if r], cls.source_name)
+
+    @staticmethod
+    def parse(cells: list) -> dict | None:
+        # Enquiry No., Item Description, Last date for receipt, Tender opening date
+        if len(cells) < 4 or not cells[1][0] or on_gem(cells[0][0]):
+            return None
+        return {"reference_no": cells[0][0], "title": cells[1][0], "closing": cells[2][0],
+                "opening": cells[3][0],
+                # "21-12-20263:30 pm": the page runs the time into the date.
+                "deadline": iso(cells[2][0][:10], "%d-%m-%Y")}
+
+
+class IREDAConnector(ListPageConnector):
+    """IREDA's tender list, which keeps expired tenders too (run() skips those). Its
+    copyright policy lets the material be reproduced without specific permission."""
+
+    source_name = "IREDA Tenders"
+    base_url = "https://www.ireda.in"
+    paths = ("/IredaWebPortal/tenders",)
+    buyer = "Indian Renewable Energy Development Agency Limited"
+
+    @classmethod
+    def read(cls, page) -> list[dict]:
+        rows = _biggest_table(page, cls.base_url + cls.paths[0])
+        return need([r for r in map(cls.parse, rows) if r], cls.source_name)
+
+    @classmethod
+    def parse(cls, cells: list) -> dict | None:
+        # Sr., Tender Title, Tender Ref. No., Expiry Date, Tender Document, Corrigendum
+        if len(cells) < 4 or not cells[1][0]:
+            return None
+        view = re.search(r"/tenders/view/(\w+)", cells[1][1] or "")
+        closing = cells[3][0].replace("Hrs", "").strip()
+        return {"id": view[1] if view else None, "reference_no": cells[2][0],
+                "title": cells[1][0], "closing": cells[3][0],
+                "deadline": iso(closing.split()[0] if closing else "", "%d/%m/%Y"),
+                "url": cls.base_url + view[0].replace("/tenders/", "/IredaWebPortal/tenders/")
+                if view else None}
+
+
+OTHER_LISTS = (ISROConnector, NTPCConnector, RVNLConnector, APConnector, TelanganaConnector,
+               CochinShipyardConnector, IREDAConnector)

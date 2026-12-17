@@ -465,7 +465,26 @@ sources:
     paths: ["/login.html"]
     notes: Live Tenders panel on the sign-in page; the search is CAPTCHA-gated and not read.
 
+  - domain: cochinshipyard.in
+    name: Cochin Shipyard Tenders
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/Tender"]
+    notes: "Tender list. Website policy: material may be reproduced free of charge without specific permission. GeM bids skipped."
+
+  - domain: www.ireda.in
+    name: IREDA Tenders
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/IredaWebPortal/tenders"]
+    notes: "Tender list. Copyright policy: reproduction permitted without specific permission, source acknowledged."
+
 # Checked and NOT added -- do not re-add without a fresh check:
+#   www.aiims.edu            hyperlinking policy: prior permission before linking to it
+#   esic.gov.in              copyright policy: no reproduction "without due permission"
+#   www.hmtindia.com         tender list behind a CAPTCHA
 #   engineersindia.com / tenders.eil.co.in   copyright policy: no reproduction
 #                            "without due permission" (2026-12-18)
 #   kppp.karnataka.gov.in    tender search is CAPTCHA-gated (2026-12-18)
@@ -479,7 +498,7 @@ sources:
     license: public-published
     robots_verified_on: 2026-09-16
     verified_by: operator-authorised (nirmaanos35@gmail.com)
-    paths: ["/all-bids", "/showbidDocument/"]
+    paths: ["/all-bids", "/showbidDocument/", "/bidding/bid/getBidResultView/"]
     notes: >
       Government e-Marketplace bid listing. robots.txt (fetched on the date above)
       disallows only /resources/ and three /bg_emd/epbgservice/ endpoints;
