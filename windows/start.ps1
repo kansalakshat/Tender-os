@@ -26,7 +26,7 @@ if (-not $?) { "package update skipped" }
 if (-not $?) { "browser update skipped" }
 
 # Yesterday's server and deep crawl go (with their crawlers and browsers).
-foreach ($f in "server", "gem_deep") {
+foreach ($f in "server", "gem_deep", "portal_watch") {
   if (Test-Path ".cache\$f.pid") {
     foreach ($id in (Get-Content ".cache\$f.pid") -split ' ') {
       taskkill /PID $id /T /F 2>$null | Out-Null
@@ -61,8 +61,10 @@ if (-not $ok) { "The server did not start. Last lines of server.log:"; Get-Conte
 
 Start-Hidden ".venv\Scripts\python.exe -u gem_deep.py >> gem_deep.log 2>&1" |
   Set-Content .cache\gem_deep.pid
+Start-Hidden ".venv\Scripts\python.exe -u portal_watch.py >> portal_watch.log 2>&1" |
+  Set-Content .cache\portal_watch.pid
 
 Start-Process "$Url/login?next=/admin"
 "Fetching has started. Sign in with the admin account; /admin shows it live."
-"Logs: server.log (Daily run), gem_deep.log and gem_deep_1.log (deep GeM)"
-"Stop: taskkill /T /F /PID <each id in .cache\server.pid and .cache\gem_deep.pid>"
+"Logs: server.log (Daily run), gem_deep.log and gem_deep_1.log (deep GeM), portal_watch.log (state and company portals)"
+"Stop: taskkill /T /F /PID <each id in .cache\server.pid, .cache\gem_deep.pid and .cache\portal_watch.pid>"

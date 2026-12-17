@@ -35,6 +35,8 @@ Do these yourself, in order, from the project folder. Keep messages short.
      GeM's newest 500 pages and their bid documents, the state
      portals, older unread documents, dedup. data.gov.in is switched off in the
      database and is skipped,
+   - starts `portal_watch.py`, which re-reads the 50 one-page portals all day and
+     writes what is new once an hour (log: `portal_watch.log`),
    - at the same time starts `gem_deep.py`: one GeM crawler over pages
      501-end (newest-first), then a pass over every unread bid document. Every
      GeM request on this machine shares one pace (`app/gem_pace.py`): one per 3
@@ -69,6 +71,6 @@ Do these yourself, in order, from the project folder. Keep messages short.
    safe: every step picks up where the database says it left off.
 
 To stop fetching early:
-- macOS: `kill $(cat .cache/server.pid) $(cat .cache/gem_deep.pid)`
-- Windows: `taskkill /T /F /PID <id>` for each id in `.cache\server.pid` and
-  `.cache\gem_deep.pid`
+- macOS: `kill $(cat .cache/server.pid) $(cat .cache/gem_deep.pid) $(cat .cache/portal_watch.pid)`
+- Windows: `taskkill /T /F /PID <id>` for each id in `.cache\server.pid`,
+  `.cache\gem_deep.pid` and `.cache\portal_watch.pid`

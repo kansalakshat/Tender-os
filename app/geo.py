@@ -29,9 +29,9 @@ from .models import Tender
 
 log = logging.getLogger(__name__)
 
-# GePNIC portals that serve one state each (app/connectors/gepnic.py). CPPP,
-# GeM and Defence Procurement are national and place nothing; DNH is not a
-# state in matching.STATES.
+# Portals that serve one state each (app/connectors/gepnic.py, otherlists.py). CPPP, GeM,
+# Defence Procurement, PMGSY and the central companies' portals are national and
+# place nothing; DNH, Daman & Diu and Lakshadweep are not states in matching.STATES.
 PORTAL_STATE = {
     "MP eProcurement": "Madhya Pradesh", "HP eProcurement": "Himachal Pradesh",
     "Rajasthan eProcurement": "Rajasthan", "WB eProcurement": "West Bengal",
@@ -42,6 +42,12 @@ PORTAL_STATE = {
     "Tripura eProcurement": "Tripura", "Arunachal eProcurement": "Arunachal Pradesh",
     "Odisha eProcurement": "Odisha", "Jharkhand eProcurement": "Jharkhand",
     "Chandigarh eProcurement": "Chandigarh", "Delhi eProcurement": "Delhi",
+    "Maharashtra eProcurement": "Maharashtra", "J&K eProcurement": "Jammu and Kashmir",
+    "Goa eProcurement": "Goa", "Meghalaya eProcurement": "Meghalaya",
+    "Mizoram eProcurement": "Mizoram", "Nagaland eProcurement": "Nagaland",
+    "Sikkim eProcurement": "Sikkim", "Ladakh eProcurement": "Ladakh",
+    "Puducherry eProcurement": "Puducherry", "Andaman eProcurement": "Andaman and Nicobar",
+    "AP eProcurement": "Andhra Pradesh", "Telangana eProcurement": "Telangana",
 }
 
 # District names that are also everyday words in tender text ("Mon" in dates,

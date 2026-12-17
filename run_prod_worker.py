@@ -1,7 +1,7 @@
 """Run the full scheduler against the production database.
 
-Why this exists: /cron/ingest on Vercel covers CPPP and the GePNIC states, but it
-cannot run GeM (which drives a real browser) or enrichment (which downloads a
+Why this exists: /cron/ingest on Vercel
+cannot run GeM, CPPP or the GePNIC portals (which need a real browser) or enrichment (which downloads a
 ~150 KB PDF per tender) inside a serverless function with a 300s ceiling. So the
 jobs that need a browser and time run here, on a machine that has both, and write
 to the same database the site reads.
@@ -20,6 +20,7 @@ which a long-lived process does not. `daily_ingest.cmd` is that task's command.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import logging
 import os
@@ -69,6 +70,9 @@ def run_once(since_hours: float, progress_dir: str | None = None) -> None:
         # Loud, because a typo here silently fetches a source you meant to skip.
         log.warning("SKIP_CONNECTORS names unknown connectors: %s", ", ".join(sorted(unknown)))
 
+    if importlib.util.find_spec("playwright") is None:      # GitHub's runner
+        skip |= {n for n, c in REGISTRY.items() if getattr(c, "requires_browser", False)}
+
     # Purge first. At the end it sat behind the crawl, enrichment and dedup, and
     # for a week every run timed out or crashed before reaching it. It is cheap,
     # and it also spares enrichment and dedup rows that are about to go.
@@ -101,7 +105,7 @@ def run_once(since_hours: float, progress_dir: str | None = None) -> None:
     failed = []
     for name in REGISTRY:
         if name in skip:
-            log.info("%s: skipped (SKIP_CONNECTORS)", name)
+            log.info("%s: skipped (SKIP_CONNECTORS, or no browser here)", name)
         elif name in done:
             log.info("%s: skipped, already finished today", name)
         elif not fetch(name):

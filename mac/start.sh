@@ -30,7 +30,7 @@ uv pip install --quiet --python .venv/bin/python -r requirements.txt apscheduler
 .venv/bin/python -m playwright install chromium >/dev/null || echo "browser update skipped"
 
 # Yesterday's server and deep crawl go: fresh ones start today's run.
-for f in server gem_deep; do
+for f in server gem_deep portal_watch; do
   if [ -f ".cache/$f.pid" ] && kill -0 "$(cat ".cache/$f.pid")" 2>/dev/null; then
     echo "Stopping the previous $f"
     kill "$(cat ".cache/$f.pid")" 2>/dev/null || true
@@ -72,7 +72,10 @@ DEEP=$!
 echo "$DEEP" > .cache/gem_deep.pid
 caffeinate -ims -w "$DEEP" &
 
+nohup .venv/bin/python -u portal_watch.py >> portal_watch.log 2>&1 &
+echo "$!" > .cache/portal_watch.pid
+
 open "$URL/login?next=/admin"
 echo "Fetching has started. Sign in with the admin account; /admin shows it live."
-echo "Logs: server.log (Daily run), gem_deep.log and gem_deep_1.log (deep GeM)"
-echo "Stop: kill \$(cat .cache/server.pid) \$(cat .cache/gem_deep.pid)"
+echo "Logs: server.log (Daily run), gem_deep.log and gem_deep_1.log (deep GeM), portal_watch.log (state and company portals)"
+echo "Stop: kill \$(cat .cache/server.pid) \$(cat .cache/gem_deep.pid) \$(cat .cache/portal_watch.pid)"

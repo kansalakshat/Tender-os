@@ -1,133 +1,198 @@
-"""GePNIC-pattern connector, parsed from a real captured mptenders.gov.in page."""
+"""The one-page portals (GePNIC and otherlists.py) and portal_watch.py. The GePNIC page
+is hptenders.gov.in's home page as captured on 18 Dec 2026, its tables only; the other
+parsers get cells copied from their pages the same day."""
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pytest
+from sqlalchemy import select
 
+import portal_watch
+from app.connectors import REGISTRY
+from app.connectors.base import load_approved_sources
 from app.connectors.gepnic import (
-    LISTING_PATH,
+    LATEST_ROWS,
+    STATE_INSTANCES,
+    BHELConnector,
     GePNICConnector,
-    MPTendersConnector,
-    split_org_chain,
+    HPTendersConnector,
+    parse_row,
+    read_latest,
 )
+from app.connectors.otherlists import (
+    OTHER_LISTS,
+    APConnector,
+    ISROConnector,
+    NTPCConnector,
+    RVNLConnector,
+    TelanganaConnector,
+)
+from app.models import Tender
 
-FIXTURE = Path(__file__).parent / "fixtures" / "gepnic_mp_listing.html"
+FIXTURE = Path(__file__).parent / "fixtures" / "gepnic_hp_home.html"
+ROW = parse_row(["Road repair", "NIT 7", "28-Dec-2099 05:00 PM", "29-Dec-2099 11:00 AM"])
+key = GePNICConnector.row_key
 
+
+def client():
+    return httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
+
+
+# ---- the page ----
 
 @pytest.fixture(scope="module")
-def mp():
-    return object.__new__(MPTendersConnector)
+def browser_page():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        browser = p.chromium.launch()
+        yield browser.new_page()
+        browser.close()
 
 
-@pytest.fixture(scope="module")
-def html():
-    return FIXTURE.read_text(encoding="utf-8", errors="replace")
+def test_reads_the_tenders_and_not_the_corrigendums(browser_page):
+    browser_page.set_content(FIXTURE.read_text(encoding="utf-8"))
+    rows = [parse_row(c) for c in browser_page.evaluate(LATEST_ROWS)]
+    assert len(rows) == 10                      # the page holds 10 corrigendums as well
+    assert rows[0] == {
+        "title": "Restoration of rain damages to LWSS Kalahod in Tehsil Sundernagar Distt. Mandi H.P.",
+        "reference_no": "EE JSD SNR TA etender 2026-18779-99 dt. 17.12.2026",
+        "closing": "28-Dec-2026 05:00 PM", "opening": "29-Dec-2026 11:00 AM",
+        "deadline": "2026-12-28"}
 
 
-@pytest.fixture(scope="module")
-def rows(mp, html):
-    return mp.parse_rows(html)
+def test_a_page_with_no_list_is_a_failure_not_an_empty_day():
+    """The old page went dead and every portal logged "ok, 0 tenders" for weeks."""
+    class Page:
+        def goto(self, *a, **kw): pass
+        def wait_for_function(self, *a, **kw): pass
+        def evaluate(self, js): return []
+    with pytest.raises(RuntimeError, match="no tenders"):
+        read_latest(Page(), "https://hptenders.gov.in")
 
 
-def test_parses_the_listing(rows):
-    assert len(rows) == 10
+# ---- one row ----
+
+def test_normalizes_a_row():
+    rec = HPTendersConnector(client=client()).normalize(ROW)
+    assert (rec.title, rec.deadline, rec.status) == ("Road repair", date(2099, 12, 28), "open")
+    assert rec.organization is None             # the list does not say who is buying
+    assert rec.published_date is None
+    assert rec.source_url == "https://hptenders.gov.in/"
 
 
-def test_header_row_is_not_treated_as_a_tender(rows):
-    assert all(r["serial"] != "S.No" for r in rows)
-    assert all(r["tender_id"] for r in rows)
+def test_a_companys_own_portal_names_the_buyer():
+    assert BHELConnector(client=client()).normalize(ROW).organization == "Bharat Heavy Electricals Limited"
 
 
-def test_extracts_the_bracketed_title_reference_and_id(rows):
-    first = rows[0]
-    assert first["title"] == "stationary items"
-    assert first["reference_no"] == "2641/2026/Date/30-07-2026"
-    assert first["tender_id"] == "2026_HED_525995_1"
+def test_an_extended_closing_date_is_the_same_tender():
+    assert key(ROW) == key({**ROW, "closing": "30-Dec-2099 05:00 PM", "deadline": "2099-12-30"})
+    # One reference number often covers many works.
+    assert key(ROW) != key({**ROW, "title": "Bridge repair"})
 
 
-def test_splits_the_organisation_chain():
-    assert split_org_chain("Dept of Higher Education||Rewa College") == (
-        "Dept of Higher Education", "Rewa College",
-    )
-    assert split_org_chain("Single Org") == ("Single Org", None)
-    assert split_org_chain("") == (None, None)
+# ---- the other one-page portals ----
+
+def test_isro_row():
+    row = ISROConnector.parse(["HS202600026401", "HSFC", "Fabrication of Test System",
+                               "06-January-2027 11:00", "06-January-2027 11:05", "Tender Document"])
+    rec = ISROConnector(client=client()).normalize(row)
+    assert (rec.external_ref, rec.deadline) == ("HS202600026401", date(2027, 1, 6))
+    assert (rec.organization, rec.department) == ("Indian Space Research Organisation", "HSFC")
 
 
-def test_normalizes_a_row(mp, rows):
-    rec = mp.normalize(rows[0])
-    assert rec.external_ref == "2026_HED_525995_1"
-    assert rec.organization == "Department of Higher Education"
-    assert rec.published_date == date(2026, 8, 3)
-    assert rec.deadline == date(2026, 8, 25)
-    assert rec.currency == "INR"
+def test_ntpc_row_links_to_its_notice_and_skips_gem_bids():
+    raw = {"ref": "9900337324", "title": "WEIGHBRIDGES  AT NTPC BARH", "source": "Corporate Contracts",
+           "close": "2027-01-05T15:00:00", "href": "/NITDetails/NITs/30616"}
+    rec = NTPCConnector(client=client()).normalize(NTPCConnector.parse(raw))
+    assert (rec.external_ref, rec.title, rec.deadline) == ("30616", "WEIGHBRIDGES AT NTPC BARH",
+                                                          date(2027, 1, 5))
+    assert rec.source_url == "https://ntpctender.ntpc.co.in/NITDetails/NITs/30616"
+    assert NTPCConnector.parse({**raw, "ref": "GEM/2026/B/8367953"}) is None
 
 
-def test_every_row_has_a_unique_ref(mp, rows):
-    refs = [mp.normalize(r).external_ref for r in rows]
-    assert len(set(refs)) == len(refs)
+def test_rvnl_row_reads_the_closing_date_past_its_hidden_sort_key():
+    row = RVNLConnector.parse(["20260072", "RVNL/EL/WAT/02", "TRD modification works",
+                               "202612152026-12-15", "22/12/2026", "", ""])
+    assert (row["id"], row["deadline"]) == ("20260072", "2026-12-22")
 
 
-def test_expiring_detail_links_are_not_published_as_urls(mp, rows):
-    """The detail href carries a Tapestry session token and dies with the session."""
-    rec = mp.normalize(rows[0])
-    assert rec.document_url is None
-    assert "sp=" not in rec.source_url
-    assert rec.source_url.endswith(LISTING_PATH.split("/nicgep")[-1]) or "nicgep" in rec.source_url
-    # ...but it is kept for auditing.
-    assert "sp=" in rec.raw_payload["detail_link"]
+def test_ap_row_moves_the_division_into_the_buyer():
+    row = APConnector.parse({"id": "1015184", "closing": "24/12/2026 03:00 PM",
+                             "ref": "NIT No. 661/DB/NMC/GEN/2026-27",
+                             "text": "Supply of Electrical Man Power in Division No:Nellore Municipal Corporation."})
+    assert row["title"] == "Supply of Electrical Man Power"
+    assert row["organization"] == "Nellore Municipal Corporation"
+    assert row["deadline"] == "2026-12-24"
 
 
-def test_finds_the_next_page_link(mp, html):
-    nxt = mp.next_page_url(html, 1, "https://mptenders.gov.in/nicgep/app")
-    assert nxt is not None
-    assert "TablePages.linkPage" in nxt
-    assert nxt.startswith("https://mptenders.gov.in/")
+def test_telangana_row_gets_the_year_the_page_leaves_out():
+    raw = {"when": ["January", "7", "05:00 PM"], "id": "755350", "ref": "E1626O0245",
+           "text": "Operation and Maintenance Contract in Division No:Corp-MP."}
+    assert TelanganaConnector.parse(raw, date(2026, 12, 18))["deadline"] == "2027-01-07"
+    assert TelanganaConnector.parse({**raw, "when": ["December", "10", ""]},
+                                    date(2026, 12, 18))["deadline"] == "2026-12-10"
 
 
-def test_stops_when_there_is_no_next_page(mp, html):
-    assert mp.next_page_url(html, 99, "https://mptenders.gov.in/nicgep/app") is None
+# ---- which portals ----
+
+def test_every_portal_is_registered_approved_and_scoped_to_its_one_page():
+    approved = load_approved_sources()
+    assert len(STATE_INSTANCES) == 45
+    for source, host, _ in STATE_INSTANCES.values():
+        assert REGISTRY[source].base_url == f"https://{host}"
+        assert REGISTRY[source].paths == ("/",)
+        assert approved[host]["paths"] == ["/"] and approved[host]["robots_verified_on"]
+    for cls in OTHER_LISTS:
+        assert REGISTRY[cls.source_name] is cls and cls.requires_browser
+        assert approved[cls.base_url.removeprefix("https://")]["paths"] == list(cls.paths)
 
 
-def test_ignores_tables_that_are_not_the_listing(mp):
-    """GePNIC reuses class="list_table" for its search forms."""
-    form = """
-      <table class="list_table"><tr>
-        <td>a</td><td>b</td><td>c</td><td>d</td><td>e</td><td>f</td>
-      </tr></table>
-    """
-    assert mp.parse_rows(form) == []
-
-
-# ---- the reason this class exists separately from its subclasses ----
-
-def test_the_generic_class_is_not_runnable_on_its_own(session_factory):
-    """A GePNIC subclass with no verified domain must not run."""
+def test_an_unapproved_portal_does_not_run(session_factory):
     class UnverifiedState(GePNICConnector):
         source_name = "Some State"
         base_url = "https://someotherstate.gov.in"
 
-    import httpx
-    # run() refuses at the allowlist check before any request, but a real client
-    # would still cost an SSL context to build.
-    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
-    summary = UnverifiedState(session_factory=session_factory, client=client).run()
+    summary = UnverifiedState(session_factory=session_factory, client=client()).run()
     assert summary.status == "refused"
     assert "approved_sources.yaml" in summary.message
 
 
-def test_mp_is_scoped_to_the_ungated_listing(mp):
-    """FrontEndLatestActiveTenders / ByOrganisation are CAPTCHA-gated (rule #3)."""
-    assert "FrontEndListTendersbyDate" in LISTING_PATH
-    assert "FrontEndLatestActiveTenders" not in LISTING_PATH
-    assert "FrontEndTendersByOrganisation" not in LISTING_PATH
-    assert mp.normalize(mp.parse_rows(FIXTURE.read_text(encoding="utf-8", errors="replace"))[0])
+# ---- portal_watch.py ----
+
+def test_the_watcher_stores_what_it_saw_once(session_factory, db, monkeypatch):
+    class HP(HPTendersConnector):
+        def __init__(self):
+            super().__init__(session_factory=session_factory, client=client())
+
+    portal = portal_watch.Portal(HP, {})
+    closed = parse_row(["Old", "NIT 1", "01-Jan-2020 05:00 PM", ""])
+    assert portal.add([ROW, closed]) == 1
+    assert portal.add([ROW]) == 0               # seen already
+    portal.store()
+    assert db.execute(select(Tender.title, Tender.deadline)).all() == [("Road repair", date(2099, 12, 28))]
+    assert portal.waiting == {}
+
+    assert portal.add([parse_row(["Road repair", "NIT 7", "30-Dec-2099 05:00 PM", ""])]) == 1  # extended
+    portal.store()
+    db.expire_all()
+    assert db.execute(select(Tender.deadline)).scalars().all() == [date(2099, 12, 30)]
 
 
-def test_mp_is_approved_and_registered():
-    from app.connectors import REGISTRY
-    from app.connectors.base import load_approved_sources
+def test_rows_that_could_not_be_stored_are_kept(monkeypatch):
+    class Down(HPTendersConnector):
+        def __init__(self): pass
+        def close(self): pass
+        def run(self):
+            return type("S", (), {"status": "error"})()
 
-    assert REGISTRY["MP eProcurement"] is MPTendersConnector
-    entry = load_approved_sources()["mptenders.gov.in"]
-    assert entry["license"] == "public-published"
-    assert entry["robots_verified_on"]
+    portal = portal_watch.Portal(Down, {})
+    portal.add([ROW])
+    portal.store()
+    assert len(portal.waiting) == 1
+
+
+def test_a_quiet_portal_is_visited_less_often():
+    assert portal_watch.next_wait(3600, found=3) == portal_watch.SHORTEST
+    assert portal_watch.next_wait(300, found=0) == 600
+    assert portal_watch.next_wait(3600, found=0) == portal_watch.LONGEST

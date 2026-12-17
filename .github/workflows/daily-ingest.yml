@@ -8,9 +8,11 @@
 # operator's machine (daily_ingest.cmd) fetches it. That task is not a fallback
 # for this workflow; it is the only path to two thirds of the corpus.
 #
-# What this does cover: CPPP and the 20 GePNIC state portals, which answer a
-# datacenter address perfectly well -- better than the laptop, in fact, where
-# several of them had been returning nothing for days.
+# Nor CPPP or the 45 GePNIC portals: they are JavaScript sites now, there is no
+# browser here, and in December 2026 most refused this runner's address anyway.
+# The laptop reads them (portal_watch.py).
+#
+# What is left here: the purge, documents outside GeM, and duplicate linking.
 name: daily-ingest
 
 on:
@@ -35,9 +37,7 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    # CPPP is the long leg at ~10 minutes; the 20 state portals are mostly empty
-    # but each pays its 3s rate limit. Bounded so a wedged connector cannot burn
-    # a whole runner day.
+    # Bounded so a wedged step cannot burn a whole runner day.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4

@@ -34,7 +34,8 @@ Live site: [tender-0s.vercel.app](https://tender-0s.vercel.app)
   Government portals                    Fetching laptop (Mac or Windows)
   ------------------                    --------------------------------
   CPPP  eprocure.gov.in    --browser->  Daily run      (server + job thread)
-  20 GePNIC portals        --HTTP-->      purge -> every source -> documents -> dedup
+  50 one-page portals      --Chromium-> portal_watch.py (all day, stores hourly)
+                                        Daily run: purge -> every source -> documents -> dedup
   GeM   bidplus.gem.gov.in --Chromium-> gem_deep.py    (1 crawler, pages 501..end,
         bid PDFs           --HTTP-->                    then a document pass)
                                         Admin dashboard on 127.0.0.1:8000
@@ -59,7 +60,7 @@ is where it runs and therefore what it can reach.
 | Website + JSON API | Vercel serverless (`api/index.py`, region `iad1`) | Free, no server to keep up. Pinned next to the database, see [Function region](#function-region). |
 | Database | Neon Postgres, free plan, `us-east-1` | Hosted Postgres with scale-to-zero. Its 5 GB/month of network transfer is the tightest limit in the system, see [Living on Neon's free plan](#living-on-neons-free-plan). |
 | GeM crawl and all bid-document reading | The fetching laptop (Mac, or this Windows PC) | `bidplus.gem.gov.in` refuses GitHub-runner addresses at the socket, and Vercel has no browser. A home connection is answered. Short probes on 2026-11-03 suggest the rule is location: cloud addresses in India answered (Oracle Mumbai and Hyderabad, AWS Mumbai, GCP Mumbai), and those tried elsewhere did not. No long crawl has been run from a cloud host. |
-| State portals, daily | GitHub Actions `daily-ingest.yml` (03:00 UTC), and the laptop's Daily run | Plain HTTP, works from anywhere. GeM and CPPP are skipped there (`SKIP_CONNECTORS: GeM,CPPP`). |
+| State and company portals (GePNIC and `otherlists.py`) | The laptop: `portal_watch.py` all day, and once in the Daily run | JavaScript sites since December 2026, read in a browser, which Vercel and `daily-ingest` do not have; most also refused GitHub's runners. |
 | CPPP crawl | The laptop's Daily run | CPPP became a JavaScript site by November 2026, so it needs a browser, which Vercel and the `daily-ingest` job do not have. |
 | Opening a CPPP tender for a visitor | A Kernel cloud browser, driven from Vercel | See [Opening a CPPP tender](#opening-a-cppp-tender). |
 | Purge of closed tenders | GitHub Actions `purge.yml` (00:15 and 12:15 UTC), Vercel Cron `/cron/purge`, and the first step of every Daily run | Cheap, so it runs from several places. |
@@ -162,7 +163,7 @@ job (and by `start fetching`) or by `python run_prod_worker.py --once`:
 | Step | What happens |
 |---|---|
 | Purge | Closed tenders deleted first, so nothing later spends work on rows about to go. |
-| Every source, in turn | CPPP, data.gov.in (switched off), GeM, then the 20 GePNIC portals, each with a 48-hour `since` window (CPPP ignores it and reads its whole 14-day list). After each source, the documents of the rows it just created are read with `ENRICH_WORKERS` threads (default 6), sharded by id. |
+| Every source, in turn | CPPP, data.gov.in (switched off), GeM, then the 50 one-page portals, each with a 48-hour `since` window (CPPP ignores it and reads its whole 14-day list). After each source, the documents of the rows it just created are read with `ENRICH_WORKERS` threads (default 6), sharded by id. |
 | Older documents | Up to `ENRICH_LIMIT` (4,000) more unread documents, soonest deadline first, 6 workers. |
 | Dedup | Cross-source duplicate linking (below). |
 
@@ -352,6 +353,7 @@ On the fetching laptop, say **"start fetching"** to Claude Code (the
    yesterday's server and deep crawl, then starts:
    - the server on http://127.0.0.1:8000 with the **Daily run** already going,
    - `gem_deep.py` alongside it,
+   - `portal_watch.py`, re-reading the 50 one-page portals all day,
    - and opens the admin sign-in page.
 
    On the Mac it keeps the machine awake; on Windows keep it plugged in and set
@@ -383,7 +385,7 @@ M new`). `python -m app.gem_pace` prints GeM's answers and drops by the hour. Fi
 
 | Job | When | Does |
 |---|---|---|
-| `daily-ingest.yml` | 03:00 UTC | `run_prod_worker.py --once` without GeM (its hosts refuse GitHub runners) or CPPP (needs a browser) |
+| `daily-ingest.yml` | 03:00 UTC | `run_prod_worker.py --once` without GeM (its hosts refuse GitHub runners) or any source that needs a browser |
 | `purge.yml` | 00:15, 12:15 UTC | `tenders purge --days 0 --yes` |
 | `keep-warm.yml` | every 5 min | hits `/healthz` so the first visitor does not wait for a cold start |
 | `neon-usage.yml` | 10:00 IST | emails if Neon refuses connections or a limit is mostly spent |
@@ -420,11 +422,12 @@ letting the page issue its own requests.
 |---|---|---|---|
 | **GeM** — bidplus.gem.gov.in | `gem.py` | Headless Chromium on `/all-bids`, bid PDFs over plain HTTP | ~47k live bids, the bulk of the corpus. Only from a home connection. |
 | **CPPP** — eprocure.gov.in | `cppp.py` | The "Closing within 14 days" tab of `/cppp/#/tendersClosingToday`, central tenders only, read in a browser | The old listing returns 404 since the rebuild. The page's data service uses encrypted requests and a token, so it is not called directly: the connector reads the table a visitor sees. The tab receives its whole list in one response, so turning pages asks CPPP for nothing further. Keeps only tenders still open and ignores `since`, because a tender first appears when it comes within 14 days of closing. An empty table raises an error rather than logging `ok` with 0 tenders. Active Tenders and Tender Search are CAPTCHA-gated and off-limits to crawling. Ceiling: a tender closing more than 14 days out appears later. |
-| **20 GePNIC portals** (18 states, Defence, Delhi) — MP, HP, Rajasthan, WB, TN, Kerala, Assam, Haryana, Punjab, UP, Uttarakhand, Manipur, Tripura, Arunachal, Odisha, Jharkhand, DNH, Chandigarh, Defence, Delhi | `gepnic.py` (one generic class, `STATE_INSTANCES` table) | `FrontEndListTendersbyDate`, the only GePNIC page without a CAPTCHA | Pagination is Tapestry links with session tokens, so pages are followed, not built. That page defaults to *tenders closing today*, so these portals yield few rows (the 7/14-day tabs need a human CAPTCHA check before they could be added). Each domain was verified separately. |
+| **45 GePNIC portals** — 28 states and territories, Defence, PMGSY, central PSUs (`etenders.gov.in`), and the portals of Coal India, IndianOil, NTPC, BHEL, BEL, BEML, Mazagon Dock, GRSE, HSL, Goa Shipyard and MIDHANI | `gepnic.py` (one class, `STATE_INSTANCES` table) | The home page's **Latest Tenders** table, read in a browser | Every GePNIC portal was rebuilt by December 2026; the old `FrontEndListTendersbyDate` answers "session expired" and had been logging `ok` with 0 rows. Every other list (Active, by Closing Date, by Organisation, by Location) asks for a CAPTCHA, so only the newest 10 are open: `portal_watch.py` re-reads them all day to catch each one as it appears. No tender id, buyer or published date on that table; the key is a hash of title and reference number. |
+| **ISRO, NTPC Tender Portal, RVNL, Andhra Pradesh, Telangana** | `otherlists.py` (one class each, on `listpage.py`) | One public page each, in a browser | ISRO and NTPC list every open tender (95 and ~50); AP and Telangana show their newest 15 and 5. Bids also on GeM are skipped. |
 | **data.gov.in** | `data_gov_in.py` | Official API, pinned OCDS datasets only (`config/data_gov_in_resources.yaml`) | **Switched off** (`sources.enabled = false`) by the owner on 2026-10-10. |
 
-Detail links that expire with a session (GePNIC) are kept in
-`raw_payload` for auditing but never published as `document_url`.
+Checked and not added (reasons in `config/approved_sources.yaml`): IREPS (robots.txt),
+Karnataka (CAPTCHA), Engineers India (copyright policy), SAIL and GAIL.
 
 ---
 
@@ -458,6 +461,7 @@ tenders purge --days 0 --dry-run
 
 python run_prod_worker.py --once     # one Daily run
 python gem_deep.py                   # the deep GeM crawl
+python portal_watch.py --once        # read the one-page portals once, store
 uvicorn app.api:app --reload         # the site on http://127.0.0.1:8000
 pytest -q                            # 439 tests, no network needed
 ```
@@ -485,8 +489,8 @@ Steps 1–4 are done by a human, before any code is written.
 6. Subclass `BaseConnector`: set `source_name`, `base_url`, `license`,
    `rate_limit_seconds`, `paths`; implement `fetch_batch` and `normalize`. Do not
    override `run()`.
-7. Register it in `app/connectors/__init__.py` (a GePNIC state is one row in
-   `STATE_INSTANCES`).
+7. Register it in `app/connectors/__init__.py` (a GePNIC portal is one row in
+   `STATE_INSTANCES`; a one-page site is a class in `otherlists.py`).
 8. Add tests against a captured real page (`tests/fixtures/`).
 9. `tenders check-robots <name>`, then `tenders run <name> --since-hours 1`, and
    read the summary before scheduling it.
@@ -534,7 +538,9 @@ app/
     base.py          BaseConnector: allowlist, robots, rate limit, batched fingerprinted upsert
     cppp.py          eprocure.gov.in
     gem.py           bidplus.gem.gov.in (Playwright)
-    gepnic.py        generic GePNIC connector + 20 portal instances
+    listpage.py      base for portals read off one page in a browser
+    gepnic.py        GePNIC home page + 45 portal instances
+    otherlists.py    ISRO, NTPC, RVNL, AP, Telangana
     data_gov_in.py   api.data.gov.in (switched off)
   enrich.py          bid-document reading;  bidpdf.py  GeM PDF parsing
   dedup.py           cross-source duplicate linking
@@ -552,6 +558,7 @@ app/
   models.py, schemas.py, db.py, cli.py
 run_prod_worker.py   one Daily run (purge, every source, documents, dedup)
 gem_deep.py          GeM pages 501..end, then documents
+portal_watch.py      the one-page portals, re-read all day, stored hourly
 mac/                 setup.sh, start.sh  (the Mac fetching laptop)
 windows/start.ps1    the Windows twin of mac/start.sh
 neon_usage.py        the daily Neon limits check

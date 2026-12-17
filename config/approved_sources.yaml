@@ -45,320 +45,434 @@ sources:
       to reproduce material, and for the source to be acknowledged.
       Tenders here are mandatory public disclosures under GFR 2017.
 
+  # ---- GePNIC portals (NIC), one entry per domain ----
+  #
+  # All 45 were rebuilt on one new design by December 2026, and all were re-checked on
+  # 2026-12-18, when the operator asked for every portal that permits it:
+  #   * robots.txt, through BaseConnector.check_robots_allowed: "/" is allowed.
+  #   * /#/PortalPolicies, read by script on every one: the same NIC text throughout.
+  #     No rule on automated access was found. The Copyright Policy lets material be
+  #     reproduced free of charge "after taking proper permission from the respective
+  #     Organisation", with the source acknowledged.
+  #   * No CAPTCHA or login on the home page's Latest Tenders table, the ONLY thing
+  #     read. Active Tenders, Tenders by Closing Date, by Organisation and by Location
+  #     ask for a CAPTCHA and are off-limits (rule #3).
+  # mahatenders.gov.in was refused on 2026-09-15 for a robots.txt that disallowed
+  # /nicgep/app; that file is gone (HTTP 404) and /nicgep/app is not read.
   - domain: mptenders.gov.in
     name: MP eProcurement
     license: public-published
-    robots_verified_on: 2026-08-25
-    verified_by: initial-build
-    paths: ["/nicgep/app"]
-    notes: >
-      Madhya Pradesh GePNIC instance (NIC). robots.txt returns HTTP 404 (no
-      restrictions) as of the verification date. The Disclaimer page states the
-      portal exists "to facilitate faster dissemination and easy access to
-      information related to Tenders" and places no restriction on automated
-      access. We read ONLY FrontEndListTendersbyDate, which renders with no
-      CAPTCHA. FrontEndLatestActiveTenders and FrontEndTendersByOrganisation are
-      CAPTCHA-gated on this portal and are therefore off-limits (rule #3).
-      This approval covers mptenders.gov.in ONLY -- every other state GePNIC
-      instance is a separate domain needing its own verification.
-      Found 2026-09-14: this page's default view lists only tenders closing
-      TODAY, so it yields nothing late in the day. The "Closing within 7/14 days"
-      tabs on the same page are form submits and are NOT covered by this approval
-      until a human confirms in a browser that they carry no CAPTCHA and records
-      it here (see app/connectors/gepnic.py).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
 
   - domain: hptenders.gov.in
     name: HP eProcurement
     license: public-published
-    robots_verified_on: 2026-09-06
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Himachal Pradesh GePNIC instance (NIC). robots.txt returns HTTP 404 (no
-      restrictions) as of the verification date. The Disclaimer page carries the
-      standard NIC wording -- the portal exists "to facilitate faster dissemination
-      and easy access to information related to Tenders" -- and places no
-      restriction on automated access. FrontEndListTendersbyDate renders its
-      listing table server-side and parsed 3 rows on probe; the CAPTCHA on this
-      portal sits on the search form only, NOT over the listing table, which is the
-      same arrangement as CPPP and mptenders.gov.in.
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
 
   - domain: eproc.rajasthan.gov.in
     name: Rajasthan eProcurement
     license: public-published
-    robots_verified_on: 2026-09-06
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Rajasthan GePNIC instance (NIC), run by Government of Rajasthan. robots.txt
-      returns HTTP 404 (no restrictions) as of the verification date. Disclaimer
-      carries the same NIC dissemination wording with no automated-access
-      restriction. FrontEndListTendersbyDate parsed 10 rows server-side on probe;
-      CAPTCHA is on the search form only, not over the listing table.
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
 
   - domain: wbtenders.gov.in
     name: WB eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      West Bengal GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: tntenders.gov.in
     name: TN eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Tamil Nadu GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: etenders.kerala.gov.in
     name: Kerala eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Kerala GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: assamtenders.gov.in
     name: Assam eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Assam GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: etenders.hry.nic.in
     name: Haryana eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Haryana GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: eproc.punjab.gov.in
     name: Punjab eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Punjab GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: etender.up.nic.in
     name: UP eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Uttar Pradesh GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: uktenders.gov.in
     name: Uttarakhand eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Uttarakhand GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: manipurtenders.gov.in
     name: Manipur eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Manipur GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 2 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: tripuratenders.gov.in
     name: Tripura eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Tripura GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: arunachaltenders.gov.in
     name: Arunachal eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Arunachal Pradesh GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 1 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: tendersodisha.gov.in
     name: Odisha eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Odisha GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 5 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: jharkhandtenders.gov.in
     name: Jharkhand eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Jharkhand GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: dnhtenders.gov.in
     name: DNH eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Dadra & Nagar Haveli and Daman & Diu GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 2 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: etenders.chd.nic.in
     name: Chandigarh eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Chandigarh GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: defproc.gov.in
     name: Defence Procurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Ministry of Defence GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
   - domain: govtprocurement.delhi.gov.in
     name: Delhi eProcurement
     license: public-published
-    robots_verified_on: 2026-09-15
-    verified_by: operator-authorised (nirmaanos35@gmail.com), probed by probe_sources.py
-    paths: ["/nicgep/app"]
-    notes: >
-      Delhi GePNIC instance (NIC). Verified through the project's own
-      compliance path: robots.txt fetched and evaluated by
-      BaseConnector.check_robots_allowed (allowed), then
-      FrontEndListTendersbyDate parsed 10 rows server-side. The CAPTCHA on
-      this portal sits on the SEARCH FORM only, not over the listing table --
-      the same arrangement already accepted for CPPP, mptenders and hptenders.
-      FrontEndLatestActiveTenders and FrontEndTendersByOrganisation remain
-      off-limits here as everywhere (rule #3).
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
 
-# Probed 2026-09-15 and REJECTED -- do not re-add without a fresh human check:
-#   mahatenders.gov.in       robots.txt disallows /nicgep/app
-#   eproc.karnataka.gov.in   robots.txt disallows /nicgep/app
-#   nagalandtenders.gov.in   listing empty; data behind the CAPTCHA'd search
-#   meghalayatenders.gov.in  listing empty; data behind the CAPTCHA'd search
-#   mizoramtenders.gov.in    listing empty; data behind the CAPTCHA'd search
-#   sikkimtender.gov.in      listing empty; data behind the CAPTCHA'd search
+  - domain: mahatenders.gov.in
+    name: Maharashtra eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: jktenders.gov.in
+    name: "J&K eProcurement"
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocure.goa.gov.in
+    name: Goa eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: meghalayatenders.gov.in
+    name: Meghalaya eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: mizoramtenders.gov.in
+    name: Mizoram eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: nagalandtenders.gov.in
+    name: Nagaland eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: sikkimtender.gov.in
+    name: Sikkim eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: tenders.ladakh.gov.in
+    name: Ladakh eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: pudutenders.gov.in
+    name: Puducherry eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocure.andamannicobar.gov.in
+    name: Andaman eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: tendersutl.gov.in
+    name: Lakshadweep eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: ddtenders.gov.in
+    name: "Daman & Diu eProcurement"
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: pmgsytenders.gov.in
+    name: PMGSY eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: etenders.gov.in
+    name: CPSE eTenders
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: coalindiatenders.nic.in
+    name: Coal India eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: iocletenders.nic.in
+    name: IndianOil eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocurentpc.nic.in
+    name: NTPC eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocurebhel.co.in
+    name: BHEL eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocurebel.co.in
+    name: BEL eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocurebeml.nic.in
+    name: BEML eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocuremdl.nic.in
+    name: Mazagon Dock eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocuregrse.co.in
+    name: GRSE eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocurehsl.nic.in
+    name: HSL eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocuregsl.nic.in
+    name: Goa Shipyard eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  - domain: eprocuremidhani.nic.in
+    name: MIDHANI eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/"]
+    notes: GePNIC home page, Latest Tenders table only. See the GePNIC note above.
+
+  # ---- Other portals read off one public page (app/connectors/otherlists.py) ----
+  # Checked by script on 2026-12-18, when the operator asked for every portal that permits
+  # it: robots.txt allows the path (ISRO and RVNL answer robots.txt with their home page,
+  # which holds no rules); no CAPTCHA or login over the list; no rule against automated
+  # access on the terms pages found. ISRO, AP and Telangana link no terms page; RVNL's and
+  # AP's links lead nowhere. Only the page in `paths` is read.
+  - domain: eproc.isro.gov.in
+    name: ISRO eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/home.html"]
+    notes: Public Tenders table, all centres. The CAPTCHA on this page belongs to the sign-up form.
+
+  - domain: ntpctender.ntpc.co.in
+    name: NTPC Tender Portal
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/Index/Search"]
+    notes: Live notices list. Copyright policy and disclaimer read; nothing against reading them.
+
+  - domain: rvnl.org
+    name: RVNL Tenders
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/active-tenders"]
+    notes: Active Tenders table.
+
+  - domain: tender.apeprocurement.gov.in
+    name: AP eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/login.html"]
+    notes: Newest-tenders panel on the sign-in page; the search is CAPTCHA-gated and not read.
+
+  - domain: tender.telangana.gov.in
+    name: Telangana eProcurement
+    license: public-published
+    robots_verified_on: 2026-12-18
+    verified_by: operator-authorised, checked by script
+    paths: ["/login.html"]
+    notes: Live Tenders panel on the sign-in page; the search is CAPTCHA-gated and not read.
+
+# Checked and NOT added -- do not re-add without a fresh check:
+#   engineersindia.com / tenders.eil.co.in   copyright policy: no reproduction
+#                            "without due permission" (2026-12-18)
+#   kppp.karnataka.gov.in    tender search is CAPTCHA-gated (2026-12-18)
+#   sailtenders.co.in        home list prints no closing date; search shows nothing
+#   gailtenders.in           17 of 20 rows are GeM bids; paging is a form post
+#   www.ireps.gov.in         robots.txt disallows / (2026-12-18)
+#   eproc.karnataka.gov.in   robots.txt disallows /nicgep/app (2026-09-15)
 
   - domain: bidplus.gem.gov.in
     name: GeM
