@@ -131,6 +131,7 @@ def test_logo_animation_only_runs_for_people_who_have_not_asked_for_less_motion(
     once landing.js has marked it ready)."""
     css = (STATIC / "css" / "site.css").read_text(encoding="utf-8")
     lp = css[css.index("/* --- landing (templates/home.html)"):]
+    lp = lp[:lp.find("\n/* --- ", 1)] if "\n/* --- " in lp else lp   # the landing's rules only
     moving = lp[lp.index("@media (prefers-reduced-motion:no-preference){"):lp.index("@keyframes lpRise")]
     for rule in (".lpmark.lpready.lpon .lpmarkword span{animation:lpRise", ".lpworks .stamp{animation:lpUp"):
         assert rule in moving, rule
@@ -204,7 +205,7 @@ def test_landing_header_is_short_and_the_footer_follows_without_a_gap(db_with_bu
         app.dependency_overrides.clear()
     assert "class=lphome" not in about
     nav = about[about.index('<nav aria-label="Main">'):about.index("</nav>")]
-    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/competitors", "/about"]
+    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/competitors", "/trends", "/about"]
     assert "Live Tenders</a>" in nav and "data-more" in about
 
 

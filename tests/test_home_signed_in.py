@@ -192,7 +192,7 @@ def test_menu_live_tenders_matches_and_more(home):
     c, _sf = home
     html = c.get("/").text
     nav = html[html.index('<nav aria-label="Main">'):html.index("</nav>")]
-    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/competitors", "/about"]
+    assert re.findall(r'href="([^"]+)"', nav) == ["/browse", "/matches", "/dashboard", "/competitors", "/trends", "/about"]
     assert ">Home<" not in nav and "Live Tenders</a>" in nav
     # Competitors sits beside Dashboard and opens its own page
     assert '<a href="/competitors">Competitors</a>' in nav
