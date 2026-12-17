@@ -70,6 +70,27 @@ def test_buyers_page_filters_by_state(db_with_buyers):
         app.dependency_overrides.clear()
 
 
+def test_one_buyer_spelled_two_ways_is_one_buyer(db_with_buyers):
+    """GeM writes "Ntpc Limited", the NTPC portals "NTPC Ltd." (app/names.py)."""
+    with db_with_buyers() as db:
+        src = db.query(Tender.source_id).first()[0]
+        for ref, org in (("n1", "Ntpc Limited"), ("n2", "NTPC Ltd."), ("n3", "Ntpc Limited")):
+            db.add(Tender(source_id=src, external_ref=ref, source_url="u" + ref, title="Coal " + ref,
+                          organization=org, deadline=TODAY + timedelta(days=5)))
+        db.commit()
+    app.dependency_overrides[get_db] = lambda: db_with_buyers()
+    try:
+        client = TestClient(app)
+        strip = dict(client.get("/buyers/strip").json())
+        assert strip.get("NTPC Ltd.") == 3 and "Ntpc Limited" not in strip
+        for spelling in ("NTPC Ltd.", "Ntpc Limited"):       # old links still work
+            page = client.get("/buyer", params={"name": spelling}).text
+            assert all(f"Coal n{i}" in page for i in (1, 2, 3))
+            assert "Track work" not in page
+    finally:
+        app.dependency_overrides.clear()
+
+
 STATIC = Path(__file__).parent.parent / "static"
 
 

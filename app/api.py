@@ -39,6 +39,7 @@ from .connectors import REGISTRY
 from .db import SessionLocal, get_db
 from .districts import DISTRICTS
 from .facts import sources
+from .names import merge
 from .geo import PORTAL_STATE, city_clause, fill_states, sector_clause, state_clause
 from .matching import (ALL_DISTRICTS, SECTOR_LABELS, STATES, find_matches, save_snapshot,
                        warm_candidates)
@@ -404,9 +405,8 @@ def questionnaire(db: Session = Depends(get_db)) -> dict:
         select(Tender.organization, func.count().label("n"))
         .where(Tender.organization.is_not(None))
         .group_by(Tender.organization)
-        .order_by(func.count().desc())
-        .limit(TOP_BUYERS)
     ).all()
+    buyers = merge(buyers)[:TOP_BUYERS]                 # spellings of one buyer as one
     return {
         "sectors": [{"key": k, "label": v} for k, v in sorted(SECTOR_LABELS.items())],
         "districts": list(ALL_DISTRICTS),

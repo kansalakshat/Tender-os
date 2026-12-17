@@ -43,6 +43,8 @@ from .districts import DISTRICTS
 from .eligibility import REGISTRATIONS, badges, checklist, needs_check, verdict, verdict_label
 from .facts import links as tender_links, money, preview_facts, source_name, sources, tender_facts
 from .geo import PORTAL_STATE, place_of, state_clause, tender_states
+from .names import merge as merge_buyers, name_key
+from .names import spellings as buyer_spellings
 from .tendermap import tender_map
 from .matching import (
     SECTOR_LABELS,
@@ -650,25 +652,32 @@ def _buyer_cards(db: Session, today: date) -> list[dict]:
         names = [n for n, _c in _logo_buyers(db, today)[:HOME_BUYER_CARDS]]
         if not names:
             return []
+        # Every spelling of each card's buyer, counted under the card's name.
+        card_of = {s: n for n in names for s in _spellings_of(db, today, n)}
         is_open = or_(Tender.deadline.is_(None), Tender.deadline >= today)
         live = Tender.duplicate_of.is_(None)
-        open_n = dict(db.execute(
-            select(Tender.organization, func.count())
-            .where(Tender.organization.in_(names), live, is_open)
-            .group_by(Tender.organization)).all())
-        latest = dict(db.execute(
-            select(Tender.organization, func.max(Tender.published_date))
-            .where(Tender.organization.in_(names), live)
-            .group_by(Tender.organization)).all())
+        open_n: dict[str, int] = {}
+        for org, n in db.execute(
+                select(Tender.organization, func.count())
+                .where(Tender.organization.in_(card_of), live, is_open)
+                .group_by(Tender.organization)):
+            open_n[card_of[org]] = open_n.get(card_of[org], 0) + n
+        latest: dict[str, date] = {}
+        for org, day in db.execute(
+                select(Tender.organization, func.max(Tender.published_date))
+                .where(Tender.organization.in_(card_of), live)
+                .group_by(Tender.organization)):
+            if day and (card_of[org] not in latest or day > latest[card_of[org]]):
+                latest[card_of[org]] = day
         # Eight whole weeks ending today: 56 days, seven to a bar.
         start = today - timedelta(days=7 * ACTIVITY_WEEKS - 1)
         weeks = {n: [0] * ACTIVITY_WEEKS for n in names}
         for org, day, n in db.execute(
                 select(Tender.organization, Tender.published_date, func.count())
-                .where(Tender.organization.in_(names), live,
+                .where(Tender.organization.in_(card_of), live,
                        Tender.published_date >= start, Tender.published_date <= today)
                 .group_by(Tender.organization, Tender.published_date)):
-            weeks[org][(day - start).days // 7] += n
+            weeks[card_of[org]][(day - start).days // 7] += n
         cards = [{"name": n, "open": open_n.get(n, 0), "latest": latest.get(n),
                   "weeks": weeks[n]} for n in names]
         return sorted(cards, key=lambda c: -c["open"])
@@ -931,13 +940,11 @@ def _questionnaire(db: Session) -> dict:
     """Option lists for templates/_profile_fields.html."""
     # Offered from the corpus, not a hard-coded list: the option text is exactly the
     # string stored in tenders.organization, so anything offered here can match.
-    top = shared(db, ("top_buyers",), 600, lambda db: [tuple(r) for r in db.execute(
+    top = shared(db, ("top_buyers",), 600, lambda db: merge_buyers(db.execute(
         select(Tender.organization, func.count())
         .where(Tender.organization.is_not(None))
         .group_by(Tender.organization)
-        .order_by(func.count().desc())
-        .limit(40)
-    )])
+    ))[:40])
     return {
         "sectors": sorted(SECTOR_LABELS.items(), key=lambda kv: kv[1]),
         "states": STATES,
@@ -1249,7 +1256,8 @@ def _related(db: Session, t: Tender, today: date) -> str:
     }]
 
     if t.organization:
-        q = select(Tender).where(Tender.organization == t.organization, *others)
+        q = select(Tender).where(
+            Tender.organization.in_(_spellings_of(db, today_ist(), t.organization)), *others)
         n = db.scalar(select(func.count()).select_from(q.subquery()))
         sections.append({
             "heading": f"More open tenders from this buyer ({n:,})",
@@ -1497,9 +1505,9 @@ BROWSE_QUICK_SECTORS = (("civil_construction", "Construction"), ("it_services", 
 
 # ---- buyers ----------------------------------------------------------------
 #
-# The strip on the home pages and the page each name in it opens. Buyers are
-# exactly the strings in tenders.organization, so a click is an exact match,
-# never a substring that pulls in a neighbouring office.
+# The strip on the home pages and the page each name in it opens. A buyer is one
+# name_key (app/names.py): every spelling of it, exactly, never a substring that
+# pulls in a neighbouring office.
 
 # Placeholders some portals print in the buyer column; never a buyer.
 NO_BUYER = ("n/a", "na", "-", "--", "")
@@ -1510,17 +1518,30 @@ def _named_buyer():
             func.lower(Tender.organization).not_in(NO_BUYER))
 
 
-def _open_buyers(db: Session, today: date) -> list[tuple[str, int]]:
-    """Every buyer with an open notice, busiest first, shared for ten minutes."""
+def _open_spellings(db: Session, today: date) -> list[tuple[str, int]]:
+    """(spelling, open notices) for every buyer name with an open notice, shared
+    for ten minutes."""
     def compute(db):
         is_open = or_(Tender.deadline.is_(None), Tender.deadline >= today)
         return [tuple(r) for r in db.execute(
             select(Tender.organization, func.count())
             .where(*_named_buyer(), Tender.duplicate_of.is_(None), is_open)
             .group_by(Tender.organization)
-            .order_by(func.count().desc(), Tender.organization)
         )]
-    return shared(db, ("open_buyers", today), 600, compute)
+    return shared(db, ("open_spellings", today), 600, compute)
+
+
+def _open_buyers(db: Session, today: date) -> list[tuple[str, int]]:
+    """Every buyer with an open notice, spellings merged, busiest first."""
+    return shared(db, ("open_buyers", today), 600,
+                  lambda db: merge_buyers(_open_spellings(db, today)))
+
+
+def _spellings_of(db: Session, today: date, name: str) -> list[str]:
+    """Every spelling of `name`'s buyer that has an open notice, and `name` itself."""
+    by_key = shared(db, ("buyer_spellings", today), 600,
+                    lambda db: buyer_spellings(n for n, _c in _open_spellings(db, today)))
+    return sorted({name, *by_key.get(name_key(name), ())})
 
 
 @router.get("/buyers/strip")
@@ -1542,9 +1563,8 @@ def _state_buyers(db: Session, today: date, state: str) -> list[tuple[str, int]]
             select(Tender.organization, func.count())
             .where(*_named_buyer(), *_open_now(today),
                    state_clause(state, portals, db.get_bind().dialect.name))
-            .group_by(Tender.organization)
-            .order_by(func.count().desc(), Tender.organization))
-        return [(n, c) for n, c in rows]
+            .group_by(Tender.organization))
+        return merge_buyers(rows)
     return shared(db, ("state_buyers", today, state), 600, compute)
 
 
@@ -1587,7 +1607,7 @@ def buyer_page(name: str = "", sort: str = "", page: int = 1,
     if sort not in ("relevance", "deadline"):
         sort = "relevance" if profile is not None else "deadline"
     page = max(page, 1)
-    live = (Tender.organization == name, Tender.duplicate_of.is_(None),
+    live = (Tender.organization.in_(_spellings_of(db, today, name)), Tender.duplicate_of.is_(None),
             or_(Tender.deadline.is_(None), Tender.deadline >= today))
     by_deadline = select(Tender.id).where(*live).order_by(
         Tender.deadline.is_(None), Tender.deadline, Tender.id)

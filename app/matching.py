@@ -32,6 +32,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal, memo
+from .names import name_key
 from .districts import DISTRICTS
 from .models import Tender, today_ist
 
@@ -282,12 +283,11 @@ def derive_states(*texts: str | None) -> set[str]:
 
 
 def _buyer_hits(wanted, *texts: str | None) -> list[str]:
-    """Buyer names match as case-insensitive substrings, not word-bounded: the
-    questionnaire offers the exact strings out of `tenders.organization`, and
-    "Ministry of Railways" must still match inside a longer department chain.
-    """
-    blob = " ".join(t for t in texts if t).lower()
-    return sorted({b for b in (wanted or []) if (b or "").strip() and b.strip().lower() in blob})
+    """Buyer names match as substrings of each other's name_key, not word-bounded:
+    "Ministry of Railways" must still match inside a longer department chain, and
+    "NTPC Limited" must match "Ntpc Ltd" (app/names.py)."""
+    blob = name_key(" ".join(t for t in texts if t))
+    return sorted({b for b in (wanted or []) if name_key(b) and name_key(b) in blob})
 
 
 def district_names(district: str) -> tuple[str, ...]:
