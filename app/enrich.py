@@ -25,7 +25,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy import Text, func, or_, select
 from sqlalchemy.orm import Session
 
-from . import activity
+from . import activity, gem_pace
 from .bidpdf import parse_bid_pdf
 from .compliance import assert_not_blocked, scrub_personal, user_agent
 from .db import SessionLocal
@@ -135,12 +135,21 @@ def needs_enrichment(limit: int = 200, shard: tuple[int, int] | None = None,
 def enrich_one(db: Session, tender: Tender, client: httpx.Client) -> bool:
     """Read one tender's document and write back what it holds. True if changed."""
     assert_not_blocked(tender.document_url)
+    gem = gem_pace.covers(tender.document_url)
+    if gem:
+        gem_pace.wait()
     try:
         resp = client.get(tender.document_url)
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         log.warning("enrich %s: %s", tender.external_ref, exc)
+        # A 404 is about this document; anything else is GeM turning us away.
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        if gem and (status is None or status in (429, 503)):
+            gem_pace.dropped()
         return False
+    if gem:
+        gem_pace.answered()
 
     fields = _parse(resp.content)
     payload = dict(tender.raw_payload) if isinstance(tender.raw_payload, dict) else {}
@@ -226,6 +235,7 @@ def enrich_pending(limit: int = 200, session_factory=SessionLocal,
     # Rows read since the last commit: their states were set to NULL and are
     # filled once the commit has landed (geo.refill_states).
     unfilled: list[int] = []
+    saved_at = time.monotonic()
     try:
         for n, tid in enumerate(ids, 1):
             activity.beat("reading", f"bid documents: a pass of {len(ids):,}")
@@ -240,6 +250,14 @@ def enrich_pending(limit: int = 200, session_factory=SessionLocal,
                 tender = loaded[tid]
                 if tender is None:
                     continue
+                # GeM's pace can hold this thread for minutes, and Neon closes a
+                # transaction left open for five: save what is read first.
+                if gem_pace.covers(tender.document_url) and (
+                        time.monotonic() - saved_at > 60 or gem_pace.delay() > 20):
+                    db.commit()
+                    refill_states(db, unfilled)
+                    db.commit()
+                    saved_at = time.monotonic()
                 if enrich_one(db, tender, client):
                     changed += 1
                 # Queued whatever enrich_one returned: it clears states whenever
@@ -250,6 +268,9 @@ def enrich_pending(limit: int = 200, session_factory=SessionLocal,
                     db.commit()
                     refill_states(db, unfilled)
                     log.info("enrich: %d/%d processed, %d changed", n, len(ids), changed)
+            except gem_pace.GeMRefusing as exc:
+                log.warning("enrich: stopped at %d/%d: %s", n, len(ids), exc)
+                break                # the rest stay unread for the next pass
             except OperationalError as exc:
                 # A deadlock is transient by definition: the loser is told to
                 # retry, not to stop. Two shards died mid-pass this way, minutes

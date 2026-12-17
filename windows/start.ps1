@@ -6,7 +6,7 @@
 # Starts the site locally with today's "Daily run" already going (purge, every
 # source including GeM, bid documents, dedup), writing to the production
 # database. Alongside it, gem_deep.py walks GeM past the Daily run's 500 pages
-# with three crawlers, then reads the new bids' documents. Opens sign-in; an
+# then reads the new bids' documents. Opens sign-in; an
 # admin account lands on /admin, whose job panel follows the run.
 #
 # Bound to 127.0.0.1: the dashboard can start crawls and read the whole corpus,
@@ -64,5 +64,5 @@ Start-Hidden ".venv\Scripts\python.exe -u gem_deep.py >> gem_deep.log 2>&1" |
 
 Start-Process "$Url/login?next=/admin"
 "Fetching has started. Sign in with the admin account; /admin shows it live."
-"Logs: server.log (Daily run), gem_deep.log and gem_deep_1..3.log (deep GeM)"
+"Logs: server.log (Daily run), gem_deep.log and gem_deep_1.log (deep GeM)"
 "Stop: taskkill /T /F /PID <each id in .cache\server.pid and .cache\gem_deep.pid>"

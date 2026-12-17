@@ -37,7 +37,7 @@ def test_a_page_that_never_loads_fails_the_crawl():
     gem = object.__new__(GeMConnector)
     gem._throttled = 0
     with pytest.raises(RuntimeError, match="page 301 never loaded"):
-        gem._next_page(_DeadPage(), 300)
+        gem._next_page(_DeadPage(), 300, "")
 
 
 # ---- two crawlers inserting the same bid ------------------------------------
@@ -171,7 +171,7 @@ def test_the_daily_run_tries_a_failed_source_once_more(tmp_path, monkeypatch):
     monkeypatch.setattr(run_prod_worker, "RETRY_PAUSE", 0)
 
     run_prod_worker.run_once(48.0, progress_dir=str(tmp_path))
-    assert ran == [("CPPP", 1), ("GeM", 3), ("GeM", 3)]
+    assert ran == [("CPPP", 1), ("GeM", 1), ("GeM", 1)]
 
 
 # ---- the document pass and the deep crawl outlive a dropped connection -------

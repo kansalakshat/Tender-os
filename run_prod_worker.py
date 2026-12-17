@@ -30,9 +30,9 @@ from datetime import date, timedelta
 from dotenv import dotenv_values, load_dotenv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Crawls run at once per source. GeM's 500 pages took ~37 minutes in one
-# browser; three each take a third, at the same per-page pace.
-SLICES = {"GeM": 3}
+# Crawls run at once per source. One for GeM: its requests share one pace
+# (app/gem_pace.py), so more browsers would only take turns.
+SLICES = {"GeM": 1}
 # Seconds before a failed source is tried again.
 RETRY_PAUSE = 60
 

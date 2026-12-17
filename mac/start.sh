@@ -4,7 +4,7 @@
 # Starts the site locally with today's "Daily run" already going (purge, every
 # source including GeM, bid documents, dedup -- the same cycle as
 # run_prod_worker.py --once), writing to the production database. Alongside it,
-# gem_deep.py walks GeM past the Daily run's 500 pages with three crawlers and
+# gem_deep.py walks GeM past the Daily run's 500 pages and
 # then reads the new bids' documents. Then opens sign-in; an admin account lands
 # on /admin, whose job panel follows the run.
 #
@@ -74,5 +74,5 @@ caffeinate -ims -w "$DEEP" &
 
 open "$URL/login?next=/admin"
 echo "Fetching has started. Sign in with the admin account; /admin shows it live."
-echo "Logs: server.log (Daily run), gem_deep.log and gem_deep_1..3.log (deep GeM)"
+echo "Logs: server.log (Daily run), gem_deep.log and gem_deep_1.log (deep GeM)"
 echo "Stop: kill \$(cat .cache/server.pid) \$(cat .cache/gem_deep.pid)"

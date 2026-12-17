@@ -99,6 +99,18 @@ def page_scripts(html: str) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
+def private_gem_pace(monkeypatch, tmp_path):
+    """GeM's shared pace on a fake clock: no test waits, or slows a real crawl."""
+    from app import gem_pace
+
+    clock = [1_000_000.0]
+    monkeypatch.setattr(gem_pace, "PATH", str(tmp_path / "pace.db"))
+    monkeypatch.setattr(gem_pace, "_now", lambda: clock[0])
+    monkeypatch.setattr(gem_pace, "_sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    return clock
+
+
+@pytest.fixture(autouse=True)
 def private_activity_dir(monkeypatch, tmp_path):
     """Crawls in tests beat too; they must not show on a real admin page."""
     monkeypatch.setattr("app.activity.DIR", tmp_path / "activity")

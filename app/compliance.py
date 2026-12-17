@@ -69,8 +69,8 @@ def user_agent() -> str:
             "Set CONTACT_EMAIL in .env before running any connector."
         )
     return (
-        f"IndianTenderAggregator/{__version__} (+public procurement data aggregator; "
-        f"contact: {email}) python-httpx"
+        f"IndianTenderCompiler/{__version__} (+public procurement data aggregator; "
+        f"contact: {email})"
     )
 
 

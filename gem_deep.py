@@ -4,8 +4,8 @@ The Daily run reads GeM's newest 500 pages (~5,000 bids), which keeps up with
 what is published each day. Long-running bids sit deeper in the listing and
 were never reached: on 10 Oct 2026 pages 2,700+ were almost entirely new.
 
-Splits pages 501..end across SHARDS crawlers that run at once (each one keeps
-GeM's 3s-per-page pace), then reads the bid documents of every unread tender
+Splits pages 501..end across SHARDS crawlers (every GeM request on this machine
+shares one pace, see app/gem_pace.py), then reads the bid documents of every unread tender
 with DOC_WORKERS threads. Started by mac/start.sh and windows/start.ps1.
 
     DATABASE_URL=... python gem_deep.py
@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 FIRST_PAGE = 501            # the Daily run covers 1..500
 LAST_PAGE = 5000            # past GeM's end (~4,720 pages); a crawler stops at an empty page
-SHARDS = 3
+SHARDS = 1                  # GeM requests share one pace (app/gem_pace.py)
 DOC_WORKERS = 6
 DOC_LIMIT = 30_000
 RELAUNCHES = 5              # per crawler, for one that exits with an error

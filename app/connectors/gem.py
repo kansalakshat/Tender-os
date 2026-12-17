@@ -23,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
+from .. import gem_pace
 from ..compliance import user_agent
 from ..models import today_ist
 from ..schemas import TenderRecord
@@ -177,7 +178,7 @@ class GeMConnector(BaseConnector):
     # this often to cap the footprint. Cheap, because _open jumps straight back to
     # where it was; routine runs never reach it anyway, max_pages being 40.
     recycle_every = 75
-    # Count of 429/503 responses seen since the last page turn.
+    # GeM dropped, or answered 429/503 to, a listing request since the last wait.
     _throttled = 0
 
     def _open(self, p, at_page: int):
@@ -191,14 +192,21 @@ class GeMConnector(BaseConnector):
 
         Retried, because this runs on every recycle as well as at startup: one
         slow load here used to raise straight out of fetch_batch and end the run,
-        which cost a 730-page slice 2,000 records at page ~520.
+        which cost a 730-page slice 2,000 records at page ~520. gem_pace decides
+        how long to wait between tries, and when to stop trying.
         """
-        last: Exception | None = None
-        for attempt in range(1, self.page_retries + 1):
+        while True:
+            gem_pace.wait()
+            self._throttled = 0
             browser = p.chromium.launch(headless=True)
             try:
                 page = browser.new_context(user_agent=user_agent()).new_page()
                 self._watch_for_throttling(page)
+                # Pictures and fonts are over half the files this page asks GeM
+                # for, and none is read. Styles stay: innerText depends on them.
+                page.route("**/*", lambda route: route.abort()
+                           if route.request.resource_type in ("image", "font", "media")
+                           else route.continue_())
                 page.goto(self.base_url + LISTING_PATH,
                           wait_until="domcontentloaded", timeout=60_000)
                 page.wait_for_selector(_SHOWN_SELECTOR, state="attached", timeout=30_000)
@@ -207,44 +215,55 @@ class GeMConnector(BaseConnector):
                 # then dropped nearly every card. This is the page's own sort
                 # menu choice, which loadBids sends with every page it fetches.
                 page.evaluate(f"window.filter.sort = '{SORT}'")
+                gem_pace.wait()
+                self._throttled = 0
                 page.evaluate(f"loadBids({at_page})")
-                page.wait_for_function(_SORTED, timeout=30_000)
+                self._settle(page, _SORTED)
+                gem_pace.answered()
                 return browser, page
-            except Exception as exc:
-                last = exc
-                log.warning("%s: opening at page %d failed (attempt %d/%d): %s",
-                            self.source_name, at_page, attempt, self.page_retries,
-                            str(exc)[:100])
+            except gem_pace.GeMRefusing:
                 browser.close()
-        raise last or RuntimeError("could not open the listing")
+                raise
+            except Exception as exc:
+                log.warning("%s: opening at page %d failed: %s",
+                            self.source_name, at_page, str(exc)[:100])
+                browser.close()
+                gem_pace.dropped()
 
     def _watch_for_throttling(self, page) -> None:
         """Notice when the portal asks us to slow down.
 
         fetch_batch drives a browser, so it never goes through BaseConnector.get()
-        and never sees its 429/5xx backoff. Without this a throttled run would
-        just start failing pages with no idea why, and would keep hammering at
-        the same rate while doing it.
+        and never sees its 429/5xx backoff. GeM's own way of asking is to close
+        the connection with no reply, which reaches us only as a failed request:
+        unwatched, each one cost a blind 30-second wait and then a prompt retry.
         """
+        def ours(url: str) -> bool:
+            return url.startswith(self.base_url + LISTING_PATH)
+
         def on_response(resp):
-            if resp.status in (429, 503):
+            if ours(resp.url) and resp.status in (429, 503):
                 self._throttled += 1
-                log.warning("%s: HTTP %s from %s -- backing off",
-                            self.source_name, resp.status, resp.url.split("?")[0])
+
+        def on_failed(req):
+            # ERR_ABORTED is the page replacing its own request, not GeM.
+            if ours(req.url) and "ERR_ABORTED" not in (req.failure or ""):
+                self._throttled += 1
 
         page.on("response", on_response)
+        page.on("requestfailed", on_failed)
 
-    def _throttle_pause(self, page) -> None:
-        """Wait out any throttling seen since the last page, then clear the flag."""
-        if not self._throttled:
-            return
-        # Exponential in the number of complaints, capped: a portal that is busy
-        # should be given real room, not retried at the same cadence.
-        pause = min(60, 5 * (2 ** (self._throttled - 1)))
-        log.warning("%s: %d throttling response(s), pausing %ds",
-                    self.source_name, self._throttled, pause)
-        page.wait_for_timeout(pause * 1000)
-        self._throttled = 0
+    def _settle(self, page, js: str, arg=None) -> None:
+        """Wait for `js` to hold, giving up as soon as GeM drops the request."""
+        for second in range(30):
+            try:
+                page.wait_for_function(js, arg=arg, timeout=1_000)
+                return
+            except Exception:
+                if self._throttled:
+                    raise RuntimeError("GeM dropped the request") from None
+                if second == 29:
+                    raise
 
     def fetch_batch(self, since: datetime | None) -> Iterator[dict]:
         from playwright.sync_api import sync_playwright
@@ -257,17 +276,20 @@ class GeMConnector(BaseConnector):
                 log.info("%s: resuming at page %d, where today's run had reached",
                          self.source_name, first)
             browser, page = self._open(p, first)
+            stale_pages = 0
             try:
                 for n in range(first, last + 1):
                     self._page = n
                     if n > first and (n - first) % self.recycle_every == 0:
                         log.info("%s: recycling the browser at page %d", self.source_name, n)
+                        yield None      # opening may wait on GeM; save first
                         browser.close()
                         browser, page = self._open(p, n)
                     cards = page.evaluate(_EXTRACT)
                     if not cards:
                         log.info("%s: page %d had no cards, stopping", self.source_name, n)
                         return
+                    stale = kept = 0
                     for card in cards:
                         row = parse_card(card)
                         if row is None:
@@ -277,9 +299,34 @@ class GeMConnector(BaseConnector):
                         if since:
                             started = parse_gem_dt(row["start"])
                             if started and started < since:
+                                stale += 1
                                 continue
+                        kept += 1
                         yield row
-                    if not self._next_page(page, n):
+                    # Every row on these pages was older than the run wants and
+                    # was thrown away; newest first, so the rest are older still.
+                    stale_pages = stale_pages + 1 if stale and not kept else 0
+                    if stale_pages >= self.stale_pages_to_stop:
+                        log.info("%s: %d pages in a row older than this run's window, stopping at"
+                                 " page %d", self.source_name, stale_pages, n)
+                        return
+                    before = self._shown(page)
+                    for _ in range(self.page_retries):
+                        try:
+                            more = self._next_page(page, n, before)
+                            break
+                        except RuntimeError as exc:
+                            # Saved before the wait that follows: no row may be
+                            # lost to a crawl GeM ends, and Neon closes a
+                            # transaction left open for five minutes.
+                            yield None
+                            if isinstance(exc, gem_pace.GeMRefusing):
+                                raise
+                    else:
+                        browser.close()
+                        browser, page = self._open(p, n + 1)
+                        more = True
+                    if not more:
                         return
             finally:
                 browser.close()
@@ -308,8 +355,9 @@ class GeMConnector(BaseConnector):
         except OSError as exc:              # a lost bookmark must not end the crawl
             log.warning("%s: could not save the page reached: %s", self.source_name, exc)
 
-    # A single slow page used to end the whole crawl. The portal is simply slow
-    # sometimes, so a stall is retried before it is believed.
+    # More than one: a stray old row, or page of them, is not the end.
+    stale_pages_to_stop = 5
+    # Tries at one page before the browser is replaced with a fresh one.
     page_retries = 3
 
     @staticmethod
@@ -337,8 +385,11 @@ class GeMConnector(BaseConnector):
             return None
         return int(m.group(3).replace(",", ""))
 
-    def _next_page(self, page, current: int) -> bool:
+    def _next_page(self, page, current: int, before: str) -> bool:
         """Advance to page `current + 1`. False when there is no next page.
+
+        `before` is the pager line of page `current`, read once by the caller: a
+        page that arrives late, during the pause after a try, has changed it.
 
         Calls loadBids() rather than clicking a pager link. The pager's own links
         are not usable for this: after a loadBids() jump the listing swaps in the
@@ -346,32 +397,27 @@ class GeMConnector(BaseConnector):
         2000 there is no "#page-2001" to click and a click-driven crawl reads
         that as the end of the listing after exactly one page.
         """
-        self._throttle_pause(page)
-        before = self._shown(page)
         total = self.record_listing_total(before)
         if total is not None:
             self.listing_total = total
         if _at_last_page(before):
             log.info("%s: page %d is the last, stopping", self.source_name, current)
             return False
-        for attempt in range(1, self.page_retries + 1):
-            try:
-                page.evaluate(f"loadBids({current + 1})")
-                page.wait_for_function(_SHOWN_CHANGED, arg=before, timeout=30_000)
-            except Exception as exc:
-                log.warning(
-                    "%s: page %d stalled (attempt %d/%d): %s",
-                    self.source_name, current + 1, attempt, self.page_retries,
-                    str(exc)[:100],
-                )
-                page.wait_for_timeout(2_000 * attempt)
-                continue
-            page.wait_for_timeout(int(self.rate_limit_seconds * 1000))
-            return True
-        # Raised, not "return False": that is how the real end of the listing is
-        # reported, and a dropped connection at page 300 then looked like a
-        # finished crawl -- marked done for the day, never resumed.
-        raise RuntimeError(f"page {current + 1} never loaded")
+        gem_pace.wait()
+        if self._shown(page) not in ("", before):
+            return True                 # the last try's answer came after all
+        self._throttled = 0
+        try:
+            page.evaluate(f"loadBids({current + 1})")
+            self._settle(page, _SHOWN_CHANGED, before)
+        except Exception as exc:
+            gem_pace.dropped()
+            # Raised, not "return False": that is how the real end of the listing
+            # is reported, and a dropped connection at page 300 then looked like a
+            # finished crawl -- marked done for the day, never resumed.
+            raise RuntimeError(f"page {current + 1} never loaded: {str(exc)[:100]}") from exc
+        gem_pace.answered()
+        return True
 
     def normalize(self, raw: dict) -> TenderRecord:
         start = parse_gem_dt(raw.get("start", ""))

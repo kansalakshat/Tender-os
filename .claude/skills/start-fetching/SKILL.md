@@ -32,12 +32,13 @@ Do these yourself, in order, from the project folder. Keep messages short.
    - installs any packages and the GeM browser the code now needs,
    - stops yesterday's server and deep crawl, and starts a new server on
      http://127.0.0.1:8000 with the **Daily run** already going: purge, CPPP,
-     GeM's newest 500 pages (bid documents read with 6 workers), the state
+     GeM's newest 500 pages and their bid documents, the state
      portals, older unread documents, dedup. data.gov.in is switched off in the
      database and is skipped,
-   - at the same time starts `gem_deep.py`: three GeM crawlers over pages
-     501-end (newest-first, ~175 bids a minute each), then a 6-worker pass over
-     every unread bid document,
+   - at the same time starts `gem_deep.py`: one GeM crawler over pages
+     501-end (newest-first), then a pass over every unread bid document. Every
+     GeM request on this machine shares one pace (`app/gem_pace.py`): one per 3
+     seconds, slower after GeM drops a connection,
    - writes to the production database from this laptop's own connection,
    - opens the sign-in page in the browser.
 
@@ -52,12 +53,15 @@ Do these yourself, in order, from the project folder. Keep messages short.
 3. Watch, and report progress when asked:
    - `server.log`: each source's result, e.g. `[GeM] ok: fetched=4997 new=4129`,
      then `read N of M new bid document(s)`, `enriched`, `linked`.
-   - `gem_deep_1.log` .. `gem_deep_3.log`: `committed 2000 records so far, 1166
-     new` lines; `gem_deep.log`: when the crawlers finish and how many
+   - `gem_deep_1.log`: `committed 2000 records so far, 1166
+     new` lines; `gem_deep.log`: when the crawler finishes and how many
      documents were read.
-   - Expect: the Daily run in ~1.5-2 hours; the deep crawl in ~1.5 hours, then
-     its document pass. GeM's document server is sometimes slow at night
-     (timeouts in the log); unread documents are retried by the next pass.
+   - `GeM dropped a request (N of 12)` means GeM is limiting us: everything waits,
+     then tries again, and stops by itself at 12. Do not restart it to hurry it.
+     `.venv\Scripts\python.exe -m app.gem_pace` shows answers and drops by hour.
+   - Expect hours, not minutes: 500 pages are at least 25 minutes and 1,000
+     documents at least 50, longer when the deep crawl runs alongside. Unread
+     documents are retried by the next pass.
 
 4. If a script prints an error, or the panel shows `error`, read the last lines
    of `server.log` (or the `gem_deep*.log` files), fix the cause, and run the

@@ -247,7 +247,7 @@ def test_run_refuses_domains_missing_from_the_allowlist(session_factory, monkeyp
 
 def test_user_agent_names_the_tool_and_a_contact():
     ua = user_agent()
-    assert "IndianTenderAggregator" in ua
+    assert "IndianTenderCompiler" in ua
     assert "@" in ua
     for browser_lie in ("Mozilla", "Chrome", "Safari", "Windows NT"):
         assert browser_lie not in ua

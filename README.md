@@ -35,7 +35,7 @@ Live site: [tender-0s.vercel.app](https://tender-0s.vercel.app)
   ------------------                    --------------------------------
   CPPP  eprocure.gov.in    --browser->  Daily run      (server + job thread)
   20 GePNIC portals        --HTTP-->      purge -> every source -> documents -> dedup
-  GeM   bidplus.gem.gov.in --Chromium-> gem_deep.py    (3 crawlers, pages 501..end,
+  GeM   bidplus.gem.gov.in --Chromium-> gem_deep.py    (1 crawler, pages 501..end,
         bid PDFs           --HTTP-->                    then a document pass)
                                         Admin dashboard on 127.0.0.1:8000
                                                  |
@@ -89,7 +89,8 @@ Everything else — permission checks, politeness, writing to the database — i
    A "no" refuses the run and marks the source inactive.
 4. **Fetch politely.** One request per `rate_limit_seconds` per connector (3 s
    for GeM), exponential backoff on 429/5xx, an honest User-Agent with
-   a contact address.
+   a contact address. GeM closes connections instead of answering 429, so
+   everything on the machine that asks GeM shares one pace: `app/gem_pace.py`.
 5. **Skip what the purge would delete.** With `RETENTION_DAYS` set, a row whose
    deadline is already past the purge cutoff is never written.
 6. **Write in batches** (next section), commit every 200 rows so a failure keeps
@@ -171,8 +172,9 @@ their documents read at ~300 a minute while GeM's server was fast.
 ### 5. The deep GeM crawl
 
 `gem_deep.py` runs alongside the Daily run. It splits GeM pages 501–end across
-**three crawlers** at once (each at GeM's 3 s pace), then reads every unread bid
-document with 6 workers. On its first run, pages past ~2,700 were almost
+`SHARDS` crawlers (one since 18 Dec 2026), then reads every unread bid document.
+All of it shares GeM's one pace with the Daily run. On its first run, with three
+crawlers, pages past ~2,700 were almost
 entirely bids never seen before: **~16,000 new** in about 1.5 hours.
 
 ### 6. Reading bid documents (enrichment)
@@ -356,8 +358,8 @@ On the fetching laptop, say **"start fetching"** to Claude Code (the
    not to sleep.
 
 Logs: `server.log` (Daily run, one line per source result),
-`gem_deep.log` and `gem_deep_1..3.log` (deep crawl, `committed N records so far,
-M new`). First-time Mac setup is the `do-setup` skill (`mac/setup.sh`).
+`gem_deep.log` and `gem_deep_1.log` (deep crawl, `committed N records so far,
+M new`). `python -m app.gem_pace` prints GeM's answers and drops by the hour. First-time Mac setup is the `do-setup` skill (`mac/setup.sh`).
 
 ### The admin dashboard
 
@@ -400,7 +402,7 @@ version of this section).
 | 1 | Only approved hosts | `config/approved_sources.yaml`: a connector whose host is not listed refuses to run. Each entry records licence, permitted paths, verification date and who verified it. `compliance.BLOCKED_HOSTS` can still ban a host outright (currently empty). |
 | 2 | robots.txt before the first request, cached, re-checked weekly | `BaseConnector.robots_allowed_cached`; `run()` refuses on a "no". |
 | 3 | No CAPTCHA solving, fingerprint spoofing, stealth browsers or proxy rotation in any connector | 429/5xx are handled by backing off, never by evading. CAPTCHA-gated pages are off-limits; the one CAPTCHA a visitor meets (CPPP's) is typed by that visitor, one tender at a time. |
-| 4 | Respect rate limits | `rate_limit_seconds` per connector (2 s default, 3 s GeM), exponential backoff on errors. CPPP makes one list request a run. |
+| 4 | Respect rate limits | `rate_limit_seconds` per connector (2 s default), exponential backoff on errors. GeM: one request per 3 s for the whole machine, slower after each dropped connection (`app/gem_pace.py`). CPPP makes one list request a run. |
 | 5 | Identify honestly | `compliance.user_agent()` sends a descriptive UA with a contact address and refuses to run while `CONTACT_EMAIL` is unset or the placeholder. |
 | 6 | Track provenance and licence per source | `sources` table, public at `GET /sources`. |
 | 7 | No personal data | `compliance.scrub_personal` strips emails, phone numbers and officer names from every `raw_payload`. |
@@ -545,10 +547,11 @@ app/
   facts.py, eligibility.py, geo.py, matching.py   what pages say about a tender
   auth.py, oauth.py, security.py, mailer.py       accounts, sessions, rate limits, mail
   cppp_relay.py      opens a CPPP tender: Kernel browser, visitor-typed CAPTCHA
+  gem_pace.py        one shared pace for every GeM request on this machine
   compliance.py      allowlist checks, honest UA, personal-data scrubbing
   models.py, schemas.py, db.py, cli.py
 run_prod_worker.py   one Daily run (purge, every source, documents, dedup)
-gem_deep.py          GeM pages 501..end with three crawlers, then documents
+gem_deep.py          GeM pages 501..end, then documents
 mac/                 setup.sh, start.sh  (the Mac fetching laptop)
 windows/start.ps1    the Windows twin of mac/start.sh
 neon_usage.py        the daily Neon limits check
