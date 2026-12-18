@@ -29,8 +29,8 @@
   <div class=moremenu role=group aria-label="More from Tenderleo">
    <a class=moreitem href="/private/post"><span class=moreic aria-hidden=true><svg viewBox="0 0 24 24"><path d="M4 10v4h3l6 4V6L7 10H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></span>
     <span><b>Post a private tender</b><span>Put your own work out for bids from companies</span></span></a>
-   <p class=moreitem><span class=moreic aria-hidden=true><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></svg></span>
-    <span><b>See private tenders</b><span>RFQs from companies and private buyers</span></span><em>Soon</em></p>
+   <a class=moreitem href="/browse?private=true"><span class=moreic aria-hidden=true><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></svg></span>
+    <span><b>See private tenders</b><span>RFQs from companies and private buyers</span></span></a>
    <p class=moreitem><span class=moreic aria-hidden=true><svg viewBox="0 0 24 24"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20a6 6 0 0 1 12 0M10 20a6 6 0 0 1 12 0"/></svg></span>
     <span><b>Find a JV partner</b><span>Team up with another firm to bid together</span></span><em>Soon</em></p>
   </div>
@@ -62,6 +62,7 @@
  <span data-icon=caret-left>{{ icon('caret-left') }}</span>
  <span data-icon=arrow-right>{{ icon('arrow-right') }}</span>
  <span data-icon=checks>{{ icon('checks') }}</span>
+ <span data-icon=check>{{ icon('check') }}</span>
 </template>
 {% block hero %}{% endblock %}
 <div class=wrap><div id=flash></div></div>

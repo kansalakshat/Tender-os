@@ -996,7 +996,7 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .b2grid{display:grid;gap:1.25rem;align-items:start}
 @media (min-width:62rem){.b2grid{grid-template-columns:19rem minmax(0,1fr)}}
 .b2side,.b2main{padding:1.25rem;border:1px solid var(--hline);border-radius:20px;background:var(--panel);box-shadow:0 12px 32px rgba(26,95,224,.06)}
-@media (min-width:62rem){.b2side{position:sticky;top:5.5rem}}
+@media (min-width:62rem){.b2side{position:sticky;top:5.5rem;max-height:calc(100vh - 6.5rem);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
 .b2sidehead{display:flex;justify-content:space-between;align-items:center;margin:0 0 1rem}
 .b2sidehead b{font-size:1.05rem;color:var(--hnavy)}
 .b2sidehead a{font-size:.85rem;font-weight:600;color:var(--hb)}
@@ -1009,6 +1009,22 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .b2in{position:relative;display:flex;align-items:center;gap:.5rem}
 .b2in>.i{flex:none;width:1.05rem;height:1.05rem;color:var(--muted)}
 .b2chk{margin:.25rem 0 .9rem;font-size:.88rem;color:var(--muted)}
+/* "Private tenders only": a ticked box turns the card purple, like the tag on the rows */
+.b2pv{position:relative;display:grid;grid-template-columns:1.25rem minmax(0,1fr) auto;gap:.7rem;align-items:center;margin:0 0 .75rem;padding:.7rem .8rem;border:1px solid var(--hline);border-radius:12px;background:var(--panel);cursor:pointer}
+.b2pv input{width:1.1rem;height:1.1rem;margin:0;accent-color:#6D4BC2;cursor:pointer}
+.b2pvtxt{display:grid;gap:.1rem;line-height:1.3;min-width:0}
+.b2pvtxt b{font-size:.9rem;color:var(--hnavy)}
+.b2pvtxt small{font-size:.78rem;color:var(--muted)}
+.b2pvn{padding:.05rem .5rem;border-radius:999px;background:#F0EBFB;color:#6D4BC2;font-size:.75rem;font-weight:800}
+.b2pv:has(input:checked){border-color:#8B6FD6;background:#F5F1FD;box-shadow:0 0 0 3px #EDE7FB}
+.b2pv:has(input:checked) .b2pvn{background:#fff}
+.b2pv:focus-within{border-color:#6D4BC2}
+:root[data-theme=dark] .b2pv:has(input:checked){background:#241F38;border-color:#7C64C9;box-shadow:0 0 0 3px #2A2440}
+:root[data-theme=dark] .b2pvn,:root[data-theme=dark] .b2pv:has(input:checked) .b2pvn{background:#2A2440;color:#C4B5FD}
+.b2pvtag{display:inline-block;margin:.25rem .4rem 0 0;padding:.05rem .5rem;border-radius:999px;background:#F0EBFB;color:#6D4BC2;font-size:.72rem;font-weight:700;vertical-align:middle}
+.b2pvok{display:inline-flex;align-items:center;gap:.15rem;margin-top:.25rem;color:var(--ok);font-size:.75rem;font-weight:700;vertical-align:middle}
+.b2pvok .i{width:.9em;height:.9em}
+:root[data-theme=dark] .b2pvtag{background:#2A2440;color:#C4B5FD}
 .b2apply{width:100%;min-height:2.8rem;border:0;border-radius:12px;background:var(--hb);color:#fff;font-weight:700}
 .b2apply:hover{background:var(--hb-h)}
 :root[data-theme=dark] .b2apply,:root[data-theme=dark] .b2apply:hover{color:#0E1520}
