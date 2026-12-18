@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{#- Create tender, page 3: critical dates, tender documents, bid openers and
+    the Tender Inviting Authority, then Publish (GePNIC steps 5 to 8).
+    Canvas board "Govt-style · Publish 3". The fields belong to the form at the
+    bottom through form=pvnit, so the document forms are not nested in it.
+    Uploading a document needs JavaScript (a raw-body upload, like the
+    documents page); removing one is a plain form. -#}
+{% import "_nit.html" as n with context %}
+{% block body %}<section class=pv><div class=wrap>
+{{ n.head() }}
+<div class=pvgrid3>
+{{ n.steps_nav() }}
+
+<div class="pvcard pvmain">
+ <section id=s5>
+  <p class=pvsub>Step 5 of 8</p>
+  <h2>Critical dates</h2>
+  <p class=pvsub>India time. Publishing, document download and clarification start the moment the tender goes live.</p>
+  <div class=pvcols>
+   {{ n.field('clar_end', 'Clarification end', true, 'datetime-local', 'Last time bidders can ask a question.', form='pvnit') }}
+   {{ n.field('sub_start', 'Bid submission start', false, 'datetime-local', 'Leave empty to start when it goes live.', form='pvnit') }}
+   {{ n.field('sub_end', 'Bid submission end', true, 'datetime-local', 'Give at least 7 days, or a person checks it first.', form='pvnit') }}
+   {{ n.field('opening_at', 'Bid opening', true, 'datetime-local', 'After submission ends, within 30 days.', form='pvnit') }}
+  </div>
+ </section>
+
+ <section id=s6>
+  <p class=pvsub>Step 6 of 8</p>
+  <h2>Tender documents</h2>
+  <p class=pvsub>Anyone can download these once the tender is live. The NIT is needed; add the full tender document and any drawings too. PDF, JPG or PNG, up to 4 MB each.</p>
+  {% if p.docs %}
+  <ul class=pvndocs>
+   {%- for d in p.docs %}
+   <li><span class=pvlet>{{ 'NIT' if d.kind == 'nit' else 'PDF' if d.type == 'application/pdf' else 'IMG' }}</span>
+    <span class=pvptxt><b><a href="/private/{{ p.id }}/doc/{{ loop.index0 }}">{{ d.name }}</a></b>
+     <small>{{ doc_kinds[d.kind] }} &middot; {{ (d.size / 1024)|round(0)|int }} KB</small></span>
+    <form method=post action="/private/{{ p.id }}/doc/{{ loop.index0 }}/delete"><button class="hbtn ghost" type=submit>Remove</button></form></li>
+   {%- endfor %}
+  </ul>
+  {% endif %}
+  {% if enabled %}
+  {% if (p.docs or [])|length < max_docs %}
+  <div class=pvup id=pvup data-pid="{{ p.id }}">
+   <label class=pvf><span>What is it?</span>
+    <select id=pvdockind>{% for k, label in doc_kinds.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></label>
+   <label class=pvdrop><span class=pvstate id=pvdocstate>Choose a file</span><b class=pvact>Upload</b>
+    <input type=file id=pvdocfile accept="application/pdf,image/jpeg,image/png"></label>
+   <progress id=pvdocbar hidden></progress>
+   <noscript><p class=pverr>Uploading needs JavaScript.</p></noscript>
+  </div>
+  {% endif %}
+  {% else %}
+  <p class="pvnote">Document upload is coming soon.</p>
+  {% endif %}
+ </section>
+
+ <section id=s7>
+  <p class=pvsub>Step 7 of 8</p>
+  <h2>Bid openers and Tender Inviting Authority</h2>
+  <p class=pvsub>Two people open the bids, each with an email code. You are opener 1. Openers are never shown on the tender.</p>
+  <div class=pvcols>
+   {{ n.field('tia_name', 'Your name (TIA and opener 1)', true, extra='maxlength=80 autocomplete=name', form='pvnit') }}
+   {{ n.field('tia_role', 'Your designation', true, hint='For example: Admin Manager', extra='maxlength=80', form='pvnit') }}
+   {{ n.field('contact_email', 'Email for questions from bidders', true, 'email', 'Shown to signed-in companies.', 'maxlength=120 autocomplete=email', form='pvnit') }}
+   <span></span>
+   {{ n.field('opener2_name', 'Opener 2 name', true, extra='maxlength=80', form='pvnit') }}
+   {{ n.field('opener2_email', 'Opener 2 email', true, 'email', 'Someone else from your company.', 'maxlength=120', form='pvnit') }}
+  </div>
+ </section>
+
+ <form method=post action="/private/{{ p.id }}/step/3" id=pvnit>
+  <section id=s8>
+   <p class=pvsub>Step 8 of 8</p>
+   <h2>Review and publish</h2>
+   {% if missing %}
+   <div class=pvnote><b>Still to do before you can publish:</b>
+    <ul class=pvtodo>{% for m in missing %}<li>{{ m }}</li>{% endfor %}</ul></div>
+   {% else %}
+   <p class=pvsub>Everything needed is filled. Publish sends a 4 digit code to {{ user.email }}; the tender goes live after the code and the automatic checks.</p>
+   {% endif %}
+   <label class=pvagree><input type=checkbox name=agree value=yes>
+    <span>I confirm this tender is real, my company will award it by these terms, and bidders pay the fee and EMD to us, not to Tenderleo.</span></label>
+  </section>
+  <div class=pvfoot>
+   <a class="hbtn ghost" href="/private/{{ p.id }}/step/2">{{ icon('arrow-left') }}Back</a>
+   <span class=pvsend>
+    <button class="hbtn ghost" type=submit name=go value=save>Save</button>
+    <button class=hbtn type=submit name=go value=publish>Publish{{ icon('arrow-right') }}</button></span>
+  </div>
+ </form>
+</div>
+{{ n.side() }}
+</div>
+</div></section>
+<script defer src="{{ asset('js/private_nit.js') }}"></script>{% endblock %}

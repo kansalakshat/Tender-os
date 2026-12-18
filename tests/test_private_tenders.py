@@ -5,7 +5,7 @@ the automatic checks pass. See app/private_tenders.py.
 Written before the code, as the specification of what must hold.
 """
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import quote
 
 import pytest
@@ -103,35 +103,99 @@ def approved(client, users, sf):
     return as_(client, users["a"])
 
 
+# The three Create tender pages, filled as a good tender. Old names from the
+# one-page form still work as overrides: deadline (the date bids close),
+# questions_until, budget_max (the tender value).
+PAGE1 = ("reference_no", "tender_type", "category", "form_of_contract", "covers",
+         "allow_resubmission", "allow_withdrawal", "instruments", "invited", "cover1_docs",
+         "cover2_docs", "cover3_docs")
+PAGE3 = ("clar_end", "sub_start", "sub_end", "opening_at", "tia_name", "tia_role",
+         "contact_email", "opener2_name", "opener2_email", "go", "agree")
+
+
+def at(day, hhmm="17:00"):
+    """A datetime-local value in India's time."""
+    return f"{day.isoformat()}T{hhmm}"
+
+
 def form(**over):
     d = today_ist()
-    f = {"title": "Security guards and housekeeping staff for our Indore warehouse, 1 year",
+    deadline = over.pop("deadline", (d + timedelta(days=12)).isoformat())
+    questions = over.pop("questions_until", (d + timedelta(days=6)).isoformat())
+    over.pop("start_date", None)
+    if "budget_max" in over:
+        over["tender_value"] = over.pop("budget_max")
+    f = {"reference_no": "SLPL/ADM/2026/014", "tender_type": "Open", "category": "Services",
+         "form_of_contract": "Service Contract", "covers": "2",
+         "allow_resubmission": "yes", "allow_withdrawal": "yes",
+         "instruments": ["Demand Draft", "NEFT / RTGS"], "invited": "",
+         "cover1_docs": "Tender fee and EMD proof\nGST registration\nPSARA licence",
+         "tender_fee": "1000", "fee_exemption": "yes", "emd_type": "Fixed", "emd": "20000",
+         "emd_exemption": "yes", "emd_payable_to": "Shree Logistics Pvt Ltd, Indore",
+         "emd_bank": "HDFC Bank, A/c 50200012345678, IFSC HDFC0001234",
+         "title": "Security guards and housekeeping staff for our Indore warehouse, 1 year",
          "work": "Manpower",
          "scope": "6 unarmed guards in 3 shifts and 4 housekeeping staff, 7 days a week. "
                   "Uniforms and PF/ESI by the agency.",
-         "quantity": "10", "unit": "Persons", "state": "Madhya Pradesh", "district": "Indore",
-         "site_address": "Plot 4, Sector C, Sanwer Road, Indore 452015",
-         "deadline": (d + timedelta(days=12)).isoformat(),
-         "questions_until": (d + timedelta(days=6)).isoformat(),
-         "start_date": (d + timedelta(days=20)).isoformat(), "duration_months": "12",
-         "budget_min": "1800000", "budget_max": "2200000", "emd": "20000",
-         "payment_terms": "Monthly, within 15 days of the invoice",
-         "min_turnover": "5000000", "min_years": "3", "similar_work": "1000000",
-         "must_have": "GST, PAN, PSARA licence, EPF and ESI registration",
-         "preferred": "Firms in Madhya Pradesh",
-         "contact_name": "Rakesh Sharma", "contact_email": "tenders@shreelogistics.in",
-         "contact_phone": "9826041234"}
+         "prequal": "GST, PAN, PSARA licence, EPF and ESI registration",
+         "tender_value": "2200000", "hide_value": "no", "bid_validity_days": "90",
+         "period_days": "365", "state": "Madhya Pradesh", "district": "Indore",
+         "pincode": "452015", "site_address": "Plot 4, Sector C, Sanwer Road, Indore 452015",
+         "prebid": "", "contract_type": "Tender",
+         "boq_item_1": "Unarmed security guard, 8 hour shift", "boq_qty_1": "6",
+         "boq_unit_1": "Persons per month",
+         "boq_item_2": "Housekeeping staff, 8 hour shift", "boq_qty_2": "4",
+         "boq_unit_2": "Persons per month",
+         "clar_end": at(date.fromisoformat(questions)) if questions else "",
+         "sub_start": "", "sub_end": at(date.fromisoformat(deadline)) if re.fullmatch(
+             r"\d{4}-\d\d-\d\d", deadline) else deadline,
+         "opening_at": at(date.fromisoformat(deadline) + timedelta(days=1), "11:00")
+         if re.fullmatch(r"\d{4}-\d\d-\d\d", deadline) else "",
+         "tia_name": "Rakesh Sharma", "tia_role": "Admin Manager",
+         "contact_email": "tenders@shreelogistics.in",
+         "opener2_name": "Neha Verma", "opener2_email": "neha@shreelogistics.in", "go": "save"}
+    if not questions and f["sub_end"]:
+        f["clar_end"] = at(date.fromisoformat(deadline) - timedelta(days=1))
     f.update(over)
     return f
 
 
-def save(client, **over):
-    return client.post("/private/save", data=form(**over), follow_redirects=False)
+def _part(f, which):
+    if which == 1:
+        return {k: f[k] for k in PAGE1 if k in f}
+    if which == 3:
+        return {k: f[k] for k in PAGE3 if k in f}
+    return {k: v for k, v in f.items() if k not in PAGE1 and k not in PAGE3}
+
+
+def nit_pdf(client, pid):
+    r = client.post(f"/private/{pid}/doc", content=PDF, headers={
+        "Content-Type": "application/pdf", "X-Doc-Kind": "nit", "X-Filename": "NIT.pdf"})
+    assert r.status_code == 201, r.text
+    return r
+
+
+def save(client, pid=None, **over):
+    """Fills the three pages (and uploads an NIT once). Returns the first answer
+    that is not "saved, go to the next page", or page 3's answer."""
+    f = form(**over)
+    r = client.post(f"/private/{pid}/step/1" if pid else "/private/step/1", data=_part(f, 1),
+                    follow_redirects=False)
+    m = re.fullmatch(r"/private/(\d+)/step/2", r.headers.get("location", ""))
+    if not m:
+        return r
+    pid = int(m.group(1))
+    r = client.post(f"/private/{pid}/step/2", data=_part(f, 2), follow_redirects=False)
+    if r.headers.get("location") != f"/private/{pid}/step/3":
+        return r
+    if not client.get(f"/private/{pid}/doc/0").status_code == 200:
+        nit_pdf(client, pid)
+    return client.post(f"/private/{pid}/step/3", data=_part(f, 3), follow_redirects=False)
 
 
 def saved_id(r):
-    assert r.status_code == 303, r.text
-    m = re.match(r"/private/(\d+)/review$", r.headers["location"])
+    assert r.status_code == 303, r.text[:2000]
+    m = re.match(r"/private/(\d+)/step/3$", r.headers["location"])
     assert m, r.headers["location"]
     return int(m.group(1))
 
@@ -187,20 +251,34 @@ def test_migration_0020_builds_exactly_the_model_tables(session_factory):
     spec.loader.exec_module(mod)
     assert mod.revision == "0020" and mod.down_revision == "0019"
 
+    spec = importlib.util.spec_from_file_location(
+        "m0021", Path(__file__).parent.parent /
+        "migrations/versions/0021_govt_style_private_tenders.py")
+    nxt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(nxt)
+    assert nxt.revision == "0021" and nxt.down_revision == "0020"
+
     new = {"buyer_access_requests", "private_tenders"}
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine, tables=[t for n, t in Base.metadata.tables.items()
                                              if n not in new])
     with engine.begin() as conn:
-        mod.op = Operations(MigrationContext.configure(conn))
+        mod.op = nxt.op = Operations(MigrationContext.configure(conn))
         mod.upgrade()
+        nxt.upgrade()
     insp = inspect(engine)
     for name in new:
         got = {c["name"] for c in insp.get_columns(name)}
         want = {c.name for c in Base.metadata.tables[name].columns}
         assert got == want, (name, got ^ want)
+        null = {c["name"]: c["nullable"] for c in insp.get_columns(name)}
+        assert null == {c.name: c.nullable for c in Base.metadata.tables[name].columns}, name
+    assert any(u["column_names"] == ["tender_no"]
+               for u in insp.get_unique_constraints("private_tenders"))
     with engine.begin() as conn:
-        mod.op = Operations(MigrationContext.configure(conn))
+        mod.op = nxt.op = Operations(MigrationContext.configure(conn))
+        nxt.downgrade()
+        assert "tender_no" not in {c["name"] for c in inspect(conn).get_columns("private_tenders")}
         mod.downgrade()
     left = set(inspect(engine).get_table_names())
     assert not (left & new) and "tenders" in left and "companies" in left
@@ -418,34 +496,44 @@ def test_wrong_order_decisions_are_refused(env):
 def test_form_errors_keep_what_was_typed(env):
     c, u, store, sf = env
     approved(c, u, sf)
-    r = save(c, title="Too short", deadline="yesterday", contact_email="nope")
+    r = save(c, title="Too short", scope="Also short")
     assert r.status_code == 422
-    assert "Too short" in r.text
-    assert sf().query(PrivateTender).count() == 0
+    assert "Too short" in r.text and "Also short" in r.text
+    p = sf().query(PrivateTender).one()          # page 1 was saved, page 2 was not
+    assert p.title is None and p.status == "draft"
+    r = save(c, pid=p.id, sub_end="yesterday", contact_email="nope")
+    assert r.status_code == 422 and "nope" in r.text
+    assert sf().get(PrivateTender, p.id).submission_end is None
+    assert sf().query(Tender).count() == 0
 
 
 @pytest.mark.parametrize("over", [
     {"title": ""}, {"work": "Rockets"}, {"scope": "short"}, {"state": "Atlantis"},
-    {"district": "Pune"}, {"deadline": ""}, {"budget_min": "500", "budget_max": "100"},
-    {"emd": "-5"}, {"contact_email": "x"}, {"duration_months": "abc"},
+    {"district": "Pune"}, {"deadline": ""}, {"emd": "-5"}, {"contact_email": "x"},
+    {"period_days": "abc"}, {"reference_no": ""}, {"pincode": "012345"},
 ])
 def test_form_validation(env, over):
     c, u, store, sf = env
     approved(c, u, sf)
     assert save(c, **over).status_code == 422
-    assert sf().query(PrivateTender).count() == 0
+    assert all(p.status == "draft" for p in sf().query(PrivateTender))
+    assert sf().query(Tender).count() == 0
 
 
 def test_review_page_shows_everything_before_sending(env):
     c, u, store, sf = env
     approved(c, u, sf)
     pid = saved_id(save(c))
-    html = c.get(f"/private/{pid}/review").text
-    for text in ("Security guards and housekeeping staff", "Indore", "Madhya Pradesh",
-                 "tenders@shreelogistics.in", "Send for review"):
-        assert text in html
+    html = "".join(c.get(f"/private/{pid}/step/{n}").text for n in (1, 2, 3))
+    for text in ("SLPL/ADM/2026/014", "Security guards and housekeeping staff", "Indore",
+                 "Madhya Pradesh", "tenders@shreelogistics.in", "neha@shreelogistics.in",
+                 "Unarmed security guard", "NIT.pdf", "Publish"):
+        assert text in html, text
     assert sf().get(PrivateTender, pid).status == "draft"
-    assert c.post(f"/private/{pid}/submit", data={}, follow_redirects=False).status_code == 422
+    r = c.post(f"/private/{pid}/submit", data={}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/private/{pid}/step/3?need=agree"
+    assert "tick the box" in c.get(r.headers["location"]).text
+    assert sf().get(PrivateTender, pid).status == "draft"
 
 
 def test_a_good_tender_goes_live_by_itself(env):
@@ -491,7 +579,8 @@ def test_live_tender_page_shows_private_and_hides_contact_from_strangers(env):
     ({"scope": "Guards needed for our warehouse. Write to boss@shreelogistics.in for details."},
      "email"),
     ({"deadline": (today_ist() + timedelta(days=3)).isoformat(),
-      "questions_until": "", "start_date": ""}, "7 days"),
+      "questions_until": ""}, "7 days"),
+    ({"boq_item_2": "Call 98260 41234 for the site visit"}, "phone"),
     ({"emd": "900000"}, "EMD"),
 ])
 def test_a_failed_check_holds_the_tender_for_the_team(env, over, words):
@@ -506,8 +595,7 @@ def test_a_failed_check_holds_the_tender_for_the_team(env, over, words):
     html = c.get(f"/private/{pid}").text
     assert "needs a person" in html.lower()
     # fixing it and sending again takes it live
-    r = c.post("/private/save", data=form(id=str(pid)), follow_redirects=False)
-    assert saved_id(r) == pid
+    assert saved_id(save(c, pid=pid)) == pid
     submit_with_code(c, pid)
     assert sf().get(PrivateTender, pid).status == "live"
 
@@ -571,8 +659,13 @@ def test_only_the_owner_sees_or_changes_a_private_tender(env):
     assert c.get(f"/private/{pid}/review").status_code == 404
     assert c.get(f"/private/{pid}/edit").status_code == 404
     assert c.post(f"/private/{pid}/submit", data={"agree": "yes"}).status_code == 404
-    r = c.post("/private/save", data=form(id=str(pid)), follow_redirects=False)
-    assert r.status_code in (303, 404)
+    for n in (1, 2, 3):
+        assert c.get(f"/private/{pid}/step/{n}").status_code == 404
+        assert c.post(f"/private/{pid}/step/{n}", data=form()).status_code == 404
+    assert c.post(f"/private/{pid}/doc", content=PDF, headers={"X-Doc-Kind": "nit"}
+                  ).status_code == 404
+    assert c.get(f"/private/{pid}/doc/0").status_code == 404
+    assert c.get(f"/private/{pid}/boq.csv").status_code == 404
     assert sf().get(PrivateTender, pid).company_id != sf().query(Company).filter_by(
         name="B Co").one().id
 
@@ -622,6 +715,32 @@ def test_before_migration_0020_pages_say_coming_soon_and_the_site_works(env, mon
     assert "/private/post" in c.get("/about").text
 
 
+def test_new_code_on_a_database_before_migration_0021_says_opens_soon(env, monkeypatch):
+    """Vercel deploys code before anyone runs migrations. With the tables of
+    0020 but not 0021's columns, the private pages must answer 503, not crash,
+    and a private tender's page must still open."""
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    submit_with_code(c, pid)
+    s = sf()
+    tid = s.get(PrivateTender, pid).tender_id
+    s.close()
+    from sqlalchemy import text
+    with sf().get_bind().begin() as conn:       # private_tenders as 0020 left it
+        conn.execute(text("ALTER TABLE private_tenders RENAME COLUMN tender_no TO old_no"))
+    monkeypatch.setattr(pt, "_READY", False)
+    as_(c, u["a"])
+    for path in ("/private", "/private/new", f"/private/{pid}", f"/private/{pid}/step/1",
+                 "/private/access"):
+        r = c.get(path, follow_redirects=False)
+        assert r.status_code == 503 and "opens soon" in r.text, path
+    assert as_(c, u["boss"]).get("/admin/private").status_code == 503
+    for who in (None, u["b"]):
+        r = as_(c, who).get(f"/t/{tid}")
+        assert r.status_code == 200 and "Basic details" not in r.text
+
+
 def test_authorisation_letter_format_downloads(env):
     c, u, *_ = env
     r = as_(c, u["a"]).get("/private/letter.txt")
@@ -651,8 +770,8 @@ def test_send_for_review_emails_a_code_and_nothing_goes_live_yet(env):
     assert "a@example.com" in msg and re.search(r"code is \d{4}\b", msg)
     assert sf().get(PrivateTender, pid).status == "draft"
     assert sf().query(Tender).count() == 0
-    html = c.get(f"/private/{pid}/review").text
-    assert "Send for review" in html
+    html = c.get(f"/private/{pid}/step/3").text
+    assert "Publish" in html
     r = confirm(c, pid, token, last_code())
     assert r.status_code == 303 and sf().get(PrivateTender, pid).status == "live"
 

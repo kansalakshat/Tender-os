@@ -1,0 +1,79 @@
+{#- Shared parts of the govt-style "Create tender" pages (private_nit1-3.html).
+    Import with context: {% import "_nit.html" as n with context %} -#}
+{%- macro err(name) %}{% if errors.get(name) %}<small class=pverr id="e-{{ name }}">{{ errors[name] }}</small>{% endif %}{% endmacro -%}
+{%- macro bad(name) %}{% if errors.get(name) %} aria-invalid=true aria-describedby="e-{{ name }}"{% endif %}{% endmacro -%}
+{%- macro req(required) %}{% if required %} <em>*</em>{% else %} <i>(optional)</i>{% endif %}{% endmacro -%}
+
+{%- macro field(name, label, required=false, type='text', hint='', extra='', form='') -%}
+<label class=pvf><span>{{ label }}{{ req(required) }}</span>
+ <input name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"{% if form %} form="{{ form }}"{% endif %}{% if required %} required{% endif %}{{ bad(name) }} {{ extra|safe }}>
+ {%- if hint %}<small>{{ hint }}</small>{% endif %}{{ err(name) }}</label>
+{%- endmacro -%}
+
+{%- macro select(name, label, options, required=true, hint='', blank='Pick one', id='', form='') -%}
+<label class=pvf><span>{{ label }}{{ req(required) }}</span>
+ <select name="{{ name }}"{% if id %} id="{{ id }}"{% endif %}{% if form %} form="{{ form }}"{% endif %}{% if required %} required{% endif %}{{ bad(name) }}>
+ {%- if blank %}<option value="">{{ blank }}</option>{% endif %}
+ {%- for o in options %}<option{% if values.get(name)|string == o|string %} selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+ {%- if hint %}<small>{{ hint }}</small>{% endif %}{{ err(name) }}</label>
+{%- endmacro -%}
+
+{%- macro yesno(name, label, hint='') -%}
+<fieldset class="pvf pvyn"{{ bad(name) }}><legend>{{ label }} <em>*</em></legend>
+ <label><input type=radio name="{{ name }}" value=yes{% if values.get(name) == 'yes' %} checked{% endif %} required> Yes</label>
+ <label><input type=radio name="{{ name }}" value=no{% if values.get(name) == 'no' %} checked{% endif %}> No</label>
+ {%- if hint %}<small>{{ hint }}</small>{% endif %}{{ err(name) }}</fieldset>
+{%- endmacro -%}
+
+{%- macro area(name, label, required=true, rows=4, hint='', extra='', tag=true) -%}
+<label class=pvf><span>{{ label }}{% if tag %}{{ req(required) }}{% endif %}</span>
+ <textarea name="{{ name }}" rows={{ rows }}{% if required %} required{% endif %}{{ bad(name) }} {{ extra|safe }}>{{ values.get(name, '') }}</textarea>
+ {%- if hint %}<small>{{ hint }}</small>{% endif %}{{ err(name) }}</label>
+{%- endmacro -%}
+
+{#- The page top: title, Tender ID once it has one, and the 8 GePNIC steps. -#}
+{%- macro head() -%}
+<div class=pvhead>
+ <div><p class=pvkick>More &middot; Private tenders &middot; Create tender</p>
+ <h1 class=pvh1>{% if p and p.title %}{{ p.title }}{% else %}Create a tender{% endif %}</h1>
+ <p class=pvsub>The same steps as a government e-procurement portal. Each page saves on its own.</p></div>
+ <p class=pvtags>
+  {%- if p and p.reference_no %}<span class=pvpill>Ref. {{ p.reference_no }}</span>{% endif %}
+  <span class=pvpill>Tender ID given when it goes live</span>
+  <span class="pvpill ok">{{ icon('check') }}Verified buyer</span></p>
+</div>
+{% if errors %}<div class="pvnote bad" role=alert><b>Please fix {{ errors|length }} thing{{ '' if errors|length == 1 else 's' }} below.</b>
+ {%- if errors.get('publish') %} {{ errors.publish }}{% endif %}
+ {%- if errors.get('boq') %} {{ errors.boq }}{% endif %}</div>{% endif %}
+{% if note %}<div class="pvnote bad" role=alert><b>{{ note }}</b></div>{% endif %}
+{%- endmacro -%}
+
+{%- macro steps_nav() -%}
+<nav class="pvcard pvsteps" aria-label="Create tender steps">
+ {%- for s in steps %}{% set page = 1 if loop.index <= 2 else 2 if loop.index <= 4 else 3 %}
+ {%- set here = loop.index in on %}
+ {%- if p and not here %}<a href="/private/{{ p.id }}/step/{{ page }}"{% else %}<div{% endif %} class="pvstepi{{ ' on' if here else ' off' if not p else '' }}"{% if here %} aria-current=step{% endif %}>
+  <span>{{ loop.index }}</span><b>{{ s }}</b><small>Page {{ page }} of 3</small>
+ {%- if p and not here %}</a>{% else %}</div>{% endif %}
+ {%- endfor %}
+</nav>
+{%- endmacro -%}
+
+{%- macro side() -%}
+<aside class=pvside>
+ <section class="pvcard dash">
+  <h3>How bidding works</h3>
+  <ul><li>Bidders download the NIT and BOQ, pay the fee and EMD to you directly, then upload each cover</li>
+   <li>Bids are sealed until the opening date</li>
+   <li>You and the second opener each confirm with an email code to open them</li></ul>
+ </section>
+ <section class=pvcard>
+  <h3>Kept private</h3>
+  <p>The site address, the bid openers and the invited companies are never shown. Your bank details for the EMD are shown only to signed-in companies.</p>
+ </section>
+ <section class=pvcard>
+  <h3>Your tenders</h3>
+  <p><a href="/private">See all your private tenders</a></p>
+ </section>
+</aside>
+{%- endmacro -%}
