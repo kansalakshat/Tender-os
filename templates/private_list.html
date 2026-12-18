@@ -13,8 +13,8 @@
  <ul class=pvlist>
  {%- for r in rows %}
   <li><span class="pvpill {{ {'live': 'ok', 'held': 'warn', 'rejected': 'bad', 'removed': 'bad'}.get(r.status, '') }}">{{ labels.get(r.status, r.status) }}</span>
-   <a href="{{ '/private/%d/review'|format(r.id) if r.status == 'draft' else '/private/%d'|format(r.id) }}"><b>{{ r.title }}</b></a>
-   <small>Closes {{ r.deadline|short_date }}</small></li>
+   <a href="{{ '/private/%d/step/1'|format(r.id) if r.status == 'draft' else '/private/%d'|format(r.id) }}"><b>{{ r.title or 'Draft, not named yet' }}</b></a>
+   <small>{% if r.tender_no %}TDLEO_{{ '%06d'|format(r.tender_no) }} &middot; {% endif %}{% if r.reference_no %}Ref. {{ r.reference_no }} &middot; {% endif %}{% if r.deadline %}Closes {{ r.deadline|short_date }}{% else %}No dates yet{% endif %}</small></li>
  {%- endfor %}
  </ul>
 {%- endif %}

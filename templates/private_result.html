@@ -25,7 +25,7 @@
   <h2>One check needs a person</h2>
   <p>{{ p.hold_reason }}</p>
   <p class=pvsub>Fix it and send again to go live in minutes. Or leave it, and our team will look within 1 working day.</p>
-  <p class=pvacts><a class=hbtn href="/private/{{ p.id }}/edit">Fix and send again</a></p>
+  <p class=pvacts><a class=hbtn href="/private/{{ p.id }}/step/1">Fix and send again</a></p>
  </div>
  {%- else %}
  <div class="pvres bad">
@@ -35,7 +35,7 @@
  </div>
  {%- endif %}
 
- <div class=pvtitle><b>{{ p.title }}</b>{% if p.submitted_at %}<span>Sent {{ p.submitted_at|ist_date|short_date }}, {{ p.submitted_at|ist_time }}</span>{% endif %}</div>
+ <div class=pvtitle><b>{% if p.tender_no %}<span class=pvnid>TDLEO_{{ '%06d'|format(p.tender_no) }}</span> {% endif %}{{ p.title }}</b>{% if p.submitted_at %}<span>Sent {{ p.submitted_at|ist_date|short_date }}, {{ p.submitted_at|ist_time }}</span>{% endif %}</div>
  <h3>Automatic checks: {{ passed }} of {{ total }} passed</h3>
  <ul class=pvchecks>
  {%- for c in p.checks or [] %}

@@ -228,6 +228,8 @@
 <div class=sourcebox id=privateBid>
  <h2>How to bid</h2>
  <p>{{ t.organization }} posted this tender on Tenderleo. Our team verified the company's papers before it could post.</p>
+ {%- if private.nit %}{% with nit = private.nit %}{% include "_private_notice.html" %}{% endwith %}
+ <h3>Sending your bid</h3>{% endif %}
  {%- if private.email %}
  <p>Send your offer and documents to <b>{{ private.name }}</b> at
   <a href="mailto:{{ private.email }}?subject={{ ('Bid: ' ~ t.title[:80])|urlencode }}">{{ private.email }}</a>

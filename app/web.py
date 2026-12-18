@@ -1329,6 +1329,10 @@ def tender_detail(
     if t is None:
         raise HTTPException(status_code=404, detail="tender not found")
     src = sources(db).get(t.source_id)
+    if src is None and t.source_id:
+        # The list is cached for 5 minutes; a source made since (the first
+        # private tender's) is read on its own rather than shown as unknown.
+        src = db.get(Source, t.source_id)
 
     raw = t.raw_payload if isinstance(t.raw_payload, dict) else {}
     sectors = sorted(SECTOR_LABELS[k] for k in derive_sectors(t.title))
@@ -1350,10 +1354,15 @@ def tender_detail(
     # is for signed-in visitors only; the phone and site address are never shown.
     private = None
     if src is not None and src.name == PRIVATE_SOURCE:
-        row = db.execute(select(PrivateTender.contact_name, PrivateTender.contact_email)
-                         .where(PrivateTender.tender_id == t.id)).first()
-        private = {"name": row[0] if row and user else "",
-                   "email": row[1] if row and user else ""}
+        pt = db.execute(select(PrivateTender).where(PrivateTender.tender_id == t.id)
+                        ).scalar_one_or_none()
+        private = {"name": pt.contact_name if pt and user else "",
+                   "email": pt.contact_email if pt and user else "", "nit": None}
+        # Written with the govt-style pages: the notice section by section.
+        # public_view() leaves out the openers, invited list and site address.
+        if pt is not None and pt.tender_no and (pt.nit or {}).get("basic"):
+            from .private_nit import public_view
+            private["nit"] = public_view(pt, signed_in=user is not None)
     return render(
         "tender.html", title=t.title[:60], t=t, company=company, raw=raw,
         state=state, city=city, tmap=tender_map(state, city), today=today, page_url=page_url,

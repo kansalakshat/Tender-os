@@ -247,6 +247,7 @@ class PrivateTender(Base):
         Index("ix_private_tenders_company", "company_id", "created_at"),
         Index("ix_private_tenders_status", "status"),
         Index("ix_private_tenders_tender", "tender_id"),
+        UniqueConstraint("tender_no", name="uq_private_tenders_tender_no"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -255,15 +256,15 @@ class PrivateTender(Base):
     # draft|held|live|rejected|removed
     status: Mapped[str] = mapped_column(Text, nullable=False, default="draft",
                                         server_default="draft")
-    title: Mapped[str] = mapped_column(Text, nullable=False)
-    work: Mapped[str] = mapped_column(Text, nullable=False)
-    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    work: Mapped[str | None] = mapped_column(Text)
+    scope: Mapped[str | None] = mapped_column(Text)
     quantity: Mapped[Decimal | None] = mapped_column(Numeric)
     unit: Mapped[str | None] = mapped_column(Text)
-    state: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str | None] = mapped_column(Text)
     district: Mapped[str | None] = mapped_column(Text)
     site_address: Mapped[str | None] = mapped_column(Text)
-    deadline: Mapped[date] = mapped_column(Date, nullable=False)
+    deadline: Mapped[date | None] = mapped_column(Date)
     questions_until: Mapped[date | None] = mapped_column(Date)
     start_date: Mapped[date | None] = mapped_column(Date)
     duration_months: Mapped[int | None] = mapped_column(Integer)
@@ -276,8 +277,20 @@ class PrivateTender(Base):
     similar_work: Mapped[Decimal | None] = mapped_column(Numeric)
     must_have: Mapped[str | None] = mapped_column(Text)
     preferred: Mapped[str | None] = mapped_column(Text)
-    contact_name: Mapped[str] = mapped_column(Text, nullable=False)
-    contact_email: Mapped[str] = mapped_column(Text, nullable=False)
+    contact_name: Mapped[str | None] = mapped_column(Text)
+    contact_email: Mapped[str | None] = mapped_column(Text)
+    # Migration 0021: the government-style notice (app/private_nit.py).
+    # TDLEO_000001, TDLEO_000002, ...: given when the tender first goes live,
+    # never reused. None while it is a draft or held.
+    tender_no: Mapped[int | None] = mapped_column(Integer)
+    reference_no: Mapped[str | None] = mapped_column(Text)      # the buyer's own NIT number
+    # Basic details, covers, fee and EMD, work item, BOQ items, openers and TIA,
+    # as app/private_nit.py validates them. Never sent to a public API as is.
+    nit: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
+    # Tender documents: [{kind, name, key, size, type, sha256}], files in R2.
+    docs: Mapped[list] = mapped_column(JSONType, default=list, server_default="[]")
+    submission_end: Mapped[datetime | None] = mapped_column(DateTime)   # UTC
+    opening_at: Mapped[datetime | None] = mapped_column(DateTime)       # UTC
     contact_phone: Mapped[str | None] = mapped_column(Text)
     # The last automatic check: [{"label", "ok", "detail"}]
     checks: Mapped[list] = mapped_column(JSONType, default=list, server_default="[]")

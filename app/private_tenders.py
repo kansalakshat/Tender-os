@@ -28,7 +28,7 @@ import logging
 import re
 import secrets
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Annotated, Literal
 from urllib.parse import parse_qs, quote, urlencode
 
@@ -42,10 +42,8 @@ from sqlalchemy.orm import Session
 from . import auth, mailer, r2, security
 from .admin import admin_emails, is_admin
 from .auth import current_user
-from .db import get_db
-from .districts import DISTRICTS
+from .db import _SHARED, get_db
 from .geo import tender_states
-from .matching import STATES
 from .models import (BuyerAccessRequest, Company, CompanyDocument, PrivateTender, Source,
                      Tender, User, ist, today_ist, utcnow)
 from .web import MORE_WORKS, PRIVATE_SOURCE, WORKS, _profile_of, render
@@ -405,97 +403,7 @@ async def send_access(request: Request, db: Session = Depends(get_db),
 
 
 # ---- 2. posting ------------------------------------------------------------------
-
-# name -> (kind, required, limit). kind: text|long|date|money|int|qty|email|phone|choice
-FORM: dict[str, tuple[str, bool, tuple]] = {
-    "title": ("text", True, (20, 150)),
-    "work": ("choice", True, ()),
-    "scope": ("long", True, (40, 4000)),
-    "quantity": ("qty", False, ()),
-    "unit": ("text", False, (1, 30)),
-    "state": ("choice", True, ()),
-    "district": ("choice", False, ()),
-    "site_address": ("text", False, (1, 300)),
-    "deadline": ("date", True, ()),
-    "questions_until": ("date", False, ()),
-    "start_date": ("date", False, ()),
-    "duration_months": ("int", False, (1, 120)),
-    "budget_min": ("money", False, ()),
-    "budget_max": ("money", False, ()),
-    "emd": ("money", False, ()),
-    "payment_terms": ("text", False, (1, 300)),
-    "min_turnover": ("money", False, ()),
-    "min_years": ("int", False, (0, 100)),
-    "similar_work": ("money", False, ()),
-    "must_have": ("text", False, (1, 500)),
-    "preferred": ("text", False, (1, 300)),
-    "contact_name": ("text", True, (2, 80)),
-    "contact_email": ("email", True, ()),
-    "contact_phone": ("phone", False, ()),
-}
-MAX_MONEY = Decimal("100000000000")         # 10,000 crore
-UNITS = ("Persons", "Numbers", "Kg", "Tonnes", "Litres", "Metres", "Sq ft", "Sq m",
-         "Cubic m", "Months", "Lot")
-
-
-def _parse(values: dict[str, str], today: date) -> tuple[dict, dict[str, str]]:
-    """Typed values for PrivateTender, and {field: problem} in plain words."""
-    out, err = {}, {}
-    for name, (kind, required, limit) in FORM.items():
-        v = (values.get(name) or "").strip()
-        if not v:
-            if required:
-                err[name] = "Please fill this in."
-            out[name] = None
-            continue
-        try:
-            if kind in ("text", "long"):
-                lo, hi = limit
-                if not lo <= len(v) <= hi:
-                    raise ValueError(f"Write between {lo} and {hi} characters." if lo > 1
-                                     else f"Keep it under {hi} characters.")
-                out[name] = v
-            elif kind == "choice":
-                ok = {"work": WORK_KINDS, "state": STATES}.get(name)
-                if name == "district":
-                    ok = DISTRICTS.get(values.get("state", "").strip(), ())
-                if v not in ok:
-                    raise ValueError("Pick one from the list.")
-                out[name] = v
-            elif kind == "date":
-                d = date.fromisoformat(v)
-                out[name] = d
-            elif kind in ("money", "qty"):
-                n = Decimal(v.replace(",", ""))
-                if not n.is_finite() or n < 0 or n > MAX_MONEY:
-                    raise ValueError("Write a number, 0 or more.")
-                out[name] = n
-            elif kind == "int":
-                n, (lo, hi) = int(v), limit
-                if not lo <= n <= hi:
-                    raise ValueError(f"Write a number from {lo} to {hi}.")
-                out[name] = n
-            elif kind == "email":
-                if len(v) > 120 or not re.fullmatch(r"[^@\s<>\"']+@[^@\s<>\"']+\.[A-Za-z]{2,}", v):
-                    raise ValueError("Write an email address like name@company.com.")
-                out[name] = v
-            elif kind == "phone":
-                p = clean_phone(v)
-                if p is None:
-                    raise ValueError("Write a 10 digit mobile number.")
-                out[name] = p
-        except (ValueError, InvalidOperation) as exc:
-            msg = str(exc)
-            err[name] = msg if msg and msg[0].isupper() else (
-                "Pick a date." if kind == "date" else "Write a number.")
-            out[name] = None
-    d = out.get("deadline")
-    if d and "deadline" not in err and not today < d <= today + timedelta(days=365):
-        err["deadline"] = "Pick a date after today and within a year."
-    lo, hi = out.get("budget_min"), out.get("budget_max")
-    if lo is not None and hi is not None and lo > hi:
-        err["budget_max"] = "The top of the budget is lower than the bottom."
-    return out, err
+# The pages that write a tender are in app/private_nit.py (the govt-style wizard).
 
 
 def _owned(db: Session, company: Company, pid: int) -> PrivateTender:
@@ -503,93 +411,6 @@ def _owned(db: Session, company: Company, pid: int) -> PrivateTender:
     if p is None or p.company_id != company.id:
         raise HTTPException(404, "not found")
     return p
-
-
-def _form_values(p: PrivateTender | None, req: BuyerAccessRequest | None, user: User) -> dict:
-    if p is None:
-        return {"contact_name": req.contact_name if req else "", "contact_email": user.email,
-                "unit": "Numbers"}
-    out = {}
-    for name in FORM:
-        v = getattr(p, name)
-        if isinstance(v, Decimal):
-            v = format(v.normalize(), "f")
-        out[name] = "" if v is None else str(v)
-    return out
-
-
-def _form_page(db, company, user, values, errors=None, pid=None, status_code=200):
-    html = render("private_form.html", title="Post a private tender", company=company,
-                  values=values, errors=errors or {}, pid=pid, works=WORK_KINDS,
-                  states=STATES, units=UNITS, today=today_ist(),
-                  districts={st: sorted(ds) for st, ds in DISTRICTS.items()})
-    return HTMLResponse(html, status_code=status_code)
-
-
-@router.get("/private/new", response_class=HTMLResponse)
-def new_form(db: Session = Depends(get_db), user: User | None = Depends(current_user)):
-    company, away = _who(db, user, "/private/new")
-    if away:
-        return away
-    req = access_of(db, company)
-    if not (req and req.status == "approved"):
-        return RedirectResponse("/private/access", status_code=303)
-    return _form_page(db, company, user, _form_values(None, req, user))
-
-
-@router.get("/private/{pid}/edit", response_class=HTMLResponse)
-def edit_form(pid: int, db: Session = Depends(get_db), user: User | None = Depends(current_user)):
-    company, away = _who(db, user, f"/private/{pid}/edit")
-    if away:
-        return away
-    p = _owned(db, company, pid)
-    if not is_verified(db, company):
-        return RedirectResponse("/private/access", status_code=303)
-    if p.status not in ("draft", "held"):
-        raise HTTPException(409, "This tender can no longer be changed.")
-    return _form_page(db, company, user, _form_values(p, None, user), pid=p.id)
-
-
-def _save(db: Session, user: User | None, raw: bytes):
-    company, away = _who(db, user, "/private/new")
-    if away:
-        return away
-    if not is_verified(db, company):
-        return RedirectResponse("/private/access", status_code=303)
-    security.enforce(db, f"pvtsave:{user.id}", 60, 3600,
-                     "Too many saves. Please try again in an hour.")
-    values = {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace"),
-                                           keep_blank_values=True).items()}
-    pid = values.get("id", "").strip()
-    p = None
-    if pid:
-        if not pid.isdigit():
-            raise HTTPException(404, "not found")
-        p = _owned(db, company, int(pid))
-        if p.status not in ("draft", "held"):
-            raise HTTPException(409, "This tender can no longer be changed.")
-    data, errors = _parse(values, today_ist())
-    if errors:
-        return _form_page(db, company, user, values, errors, pid=p.id if p else None,
-                          status_code=422)
-    if p is None:
-        p = PrivateTender(company_id=company.id)
-        db.add(p)
-    for name, v in data.items():
-        setattr(p, name, v)
-    p.status, p.hold_reason, p.checks = "draft", None, []
-    p.updated_at = utcnow()
-    db.commit()
-    return RedirectResponse(f"/private/{p.id}/review", status_code=303)
-
-
-@router.post("/private/save")
-async def save(request: Request, db: Session = Depends(get_db),
-               user: User | None = Depends(current_user)):
-    raw = await request.body()
-    if len(raw) > FORM_BYTES:
-        raise HTTPException(413, "That is too much text.")
-    return await run_in_threadpool(_save, db, user, raw)
 
 
 def _money(n) -> str:
@@ -605,47 +426,6 @@ def _money(n) -> str:
         head = ",".join(re.findall(r"\d{1,2}", head[::-1]))[::-1] if head else ""
         whole = head + "," + tail
     return "₹" + whole
-
-
-def _summary(p: PrivateTender) -> list[dict]:
-    """The review page: everything the company typed, grouped like the form."""
-    d = lambda x: f"{x.day} {x:%b %Y}" if x else ""
-    qty = f"{format(p.quantity.normalize(), 'f')} {p.unit or ''}".strip() if p.quantity else ""
-    budget = (f"{_money(p.budget_min)} to {_money(p.budget_max)}" if p.budget_min is not None
-              and p.budget_max is not None else _money(p.budget_max or p.budget_min))
-    rows = lambda *pairs: [{"k": k, "v": v} for k, v in pairs if v not in (None, "")]
-    return [
-        {"t": "1. What you need", "rows": rows(
-            ("Title", p.title), ("Kind of work", p.work), ("Scope", p.scope),
-            ("Quantity", qty),
-            ("Place", ", ".join(x for x in (p.district, p.state) if x)),
-            ("Site address", (p.site_address or "") and p.site_address + " (kept private)"))},
-        {"t": "2. Dates and money", "rows": rows(
-            ("Last date to bid", d(p.deadline)), ("Questions until", d(p.questions_until)),
-            ("Work starts", d(p.start_date)),
-            ("Contract period", f"{p.duration_months} months" if p.duration_months else ""),
-            ("Budget", budget), ("EMD", _money(p.emd)), ("Payment terms", p.payment_terms))},
-        {"t": "3. Who can bid", "rows": rows(
-            ("Annual turnover", p.min_turnover is not None and f"At least {_money(p.min_turnover)}"),
-            ("Years in business", p.min_years is not None and f"{p.min_years} or more"),
-            ("Similar work", p.similar_work is not None
-             and f"One contract of {_money(p.similar_work)} or more"),
-            ("Must have", p.must_have), ("Preferred", p.preferred))},
-        {"t": "4. Contact", "rows": rows(
-            ("Contact person", p.contact_name),
-            ("Email for bids", p.contact_email + " (shown to signed-in companies)"),
-            ("Phone", (p.contact_phone or "") and p.contact_phone + " (kept private)"))},
-    ]
-
-
-@router.get("/private/{pid}/review", response_class=HTMLResponse)
-def review(pid: int, db: Session = Depends(get_db), user: User | None = Depends(current_user)):
-    company, away = _who(db, user, f"/private/{pid}/review")
-    if away:
-        return away
-    p = _owned(db, company, pid)
-    return render("private_review.html", title="Check and send", p=p, groups=_summary(p),
-                  company=company, error="")
 
 
 # ---- 3. the automatic checks -------------------------------------------------------
@@ -678,27 +458,34 @@ def run_checks(db: Session, company: Company, p: PrivateTender, today: date) -> 
     add("verified", "Posted by a verified buyer", is_verified(db, company),
         company.name if is_verified(db, company) else "Your company's access is not approved.")
 
-    missing = [n for n, (_k, req, _l) in FORM.items() if req and getattr(p, n) in (None, "")]
+    from .private_nit import missing as nit_missing
+    missing = nit_missing(p)
     add("details", "All needed details are filled", not missing,
-        "Title, scope, place, last date and contact" if not missing
-        else "Missing: " + ", ".join(missing))
+        "Basic details, covers, fee and EMD, work item, BOQ, dates, openers and NIT"
+        if not missing else "Still to fill: " + ", ".join(missing) + ".")
 
     problems = []
-    if p.deadline < today + timedelta(days=MIN_BID_DAYS):
+    if p.deadline is None:
+        problems.append("Pick when bid submission ends.")
+    elif p.deadline < today + timedelta(days=MIN_BID_DAYS):
         days = (p.deadline - today).days
         problems.append(f"Give bidders at least {MIN_BID_DAYS} days. The last date is in "
                         f"{days} day{'' if days == 1 else 's'}.")
-    if p.deadline > today + timedelta(days=365):
+    elif p.deadline > today + timedelta(days=365):
         problems.append("The last date is more than a year away.")
-    if p.questions_until and p.questions_until > p.deadline:
+    if p.deadline and p.questions_until and p.questions_until > p.deadline:
         problems.append("Questions close after the last date to bid.")
-    if p.start_date and p.start_date < p.deadline:
+    if p.deadline and p.start_date and p.start_date < p.deadline:
         problems.append("The work starts before the last date to bid.")
     add("dates", "Dates make sense", not problems,
         " ".join(problems) or f"At least {MIN_BID_DAYS} days to bid")
 
-    text = " ".join(x for x in (p.title, p.scope, p.payment_terms, p.must_have, p.preferred,
-                                p.unit) if x)
+    nit = p.nit or {}
+    text = " ".join(x for x in (
+        p.title, p.scope, p.payment_terms, p.must_have, p.preferred, p.unit,
+        (nit.get("work") or {}).get("prebid"),
+        *(row.get("item") for row in nit.get("boq", [])),
+        *(d for c in nit.get("cover_docs", []) for d in c.get("docs", []))) if x)
     found = [w for w, rx in (("phone number", _PHONE), ("email address", _EMAIL),
                              ("web link", _LINK)) if rx.search(text)]
     add("contact", "No phone numbers, emails or links in the text", not found,
@@ -706,7 +493,7 @@ def run_checks(db: Session, company: Company, p: PrivateTender, today: date) -> 
         else f"We found a {' and a '.join(found)} in the text. Contact details must stay "
              "in the contact section, so bidders reach you through Tenderleo.")
 
-    me = _norm_title(p.title)
+    me = _norm_title(p.title or "")
     twin = any(_norm_title(t) == me for t in db.execute(
         select(PrivateTender.title).where(PrivateTender.company_id == company.id,
                                           PrivateTender.id != p.id,
@@ -742,15 +529,48 @@ def _source(db: Session) -> Source:
                      license="Posted on Tenderleo by the buyer")
         db.add(src)
         db.flush()
+        _SHARED.pop(("sources",), None)     # the cached list is missing it (app/facts.py)
     return src
 
 
+def _next_tender_no(db: Session, src: Source) -> int:
+    """The next Tender ID number. The private source row is locked first, so two
+    tenders going live at once wait for each other on Postgres (SQLite already
+    lets one writer at a time); the unique constraint backs this up."""
+    db.execute(select(Source.id).where(Source.id == src.id).with_for_update()).first()
+    top = db.execute(select(func.max(PrivateTender.tender_no))).scalar_one()
+    return (top or 0) + 1
+
+
 def go_live(db: Session, p: PrivateTender, company: Company, today: date) -> Tender:
-    """Writes the public tenders row. Only the notice: no contact, no site address."""
+    """Writes the public tenders row and gives the tender its Tender ID.
+    Only the notice: no contact, bank account, openers, invited list or site address."""
+    from .private_nit import _shown as shown, tender_code
     src = _source(db)
+    if not p.tender_no:
+        p.tender_no = _next_tender_no(db, src)
+    code = tender_code(p.tender_no)
+    nit = p.nit or {}
+    basic, fee, work = nit.get("basic", {}), nit.get("fee", {}), nit.get("work", {})
     office = ", ".join(x for x in (p.district, p.state) if x)
-    raw = {"private": True, "office": office, "published": today.isoformat(),
-           "scope": p.scope, "work": p.work}
+    raw = {"private": True, "tender_id": code, "office": office,
+           "published": today.isoformat(), "scope": p.scope, "work": p.work}
+    for key, value in (("reference_no", p.reference_no),
+                       ("tender_type", basic.get("tender_type")),
+                       ("tender_category", basic.get("category")),
+                       ("form_of_contract", basic.get("form_of_contract")),
+                       ("covers", basic.get("covers")),
+                       ("bid_validity_days", work.get("bid_validity_days")),
+                       ("pincode", work.get("pincode")),
+                       ("prebid", work.get("prebid")),
+                       ("tender_fee", fee.get("tender_fee")),
+                       ("emd_exemption", fee.get("emd_exemption")),
+                       ("bid_submission_end", shown(p.submission_end)),
+                       ("bid_opening", shown(p.opening_at))):
+        if value not in (None, ""):
+            raw[key] = value
+    if work.get("period_days"):
+        raw["contract_period"] = f"{work['period_days']} days"
     if p.quantity is not None:
         raw["quantity"] = f"{format(p.quantity.normalize(), 'f')} {p.unit or ''}".strip()
     if p.emd is not None:
@@ -769,11 +589,12 @@ def go_live(db: Session, p: PrivateTender, company: Company, today: date) -> Ten
             raw[key] = getattr(p, key).isoformat()
     if p.similar_work is not None:
         raw["similar_work"] = float(p.similar_work)
-    if p.budget_min is not None and p.budget_max is not None:
+    hidden = bool(work.get("hide_value"))
+    if p.budget_min is not None and p.budget_max is not None and not hidden:
         raw["budget_range"] = f"{_money(p.budget_min)} to {_money(p.budget_max)}"
-    t = Tender(source_id=src.id, external_ref=f"PVT-{p.id}", title=p.title,
-               organization=company.name, category=p.work,
-               estimated_value=p.budget_max if p.budget_max is not None else p.budget_min,
+    value = None if hidden else (p.budget_max if p.budget_max is not None else p.budget_min)
+    t = Tender(source_id=src.id, external_ref=code, title=p.title,
+               organization=company.name, category=p.work, estimated_value=value,
                published_date=today, deadline=p.deadline, status="open",
                source_url=_base() or "https://www.tenderleo.com", raw_payload=raw,
                states=tender_states(PRIVATE_SOURCE, p.title, company.name, None, office, None))
@@ -786,7 +607,7 @@ def go_live(db: Session, p: PrivateTender, company: Company, today: date) -> Ten
 
 
 def _submit(db: Session, user: User | None, pid: int, raw: bytes):
-    company, away = _who(db, user, f"/private/{pid}/review")
+    company, away = _who(db, user, f"/private/{pid}/step/3")
     if away:
         return away
     p = _owned(db, company, pid)
@@ -796,9 +617,7 @@ def _submit(db: Session, user: User | None, pid: int, raw: bytes):
         raise HTTPException(409, "This tender was already sent.")
     form = {k: v[0].strip() for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
     if form.get("agree") != "yes":
-        return HTMLResponse(render(
-            "private_review.html", title="Check and send", p=p, groups=_summary(p),
-            company=company, error="Please tick the box to confirm."), status_code=422)
+        return RedirectResponse(f"/private/{p.id}/step/3?need=agree", status_code=303)
     token = form.get("token", "")
     if not token:
         return _send_code(db, user, p)
@@ -900,7 +719,7 @@ def result(pid: int, db: Session = Depends(get_db), user: User | None = Depends(
         return away
     p = _owned(db, company, pid)
     if p.status == "draft":
-        return RedirectResponse(f"/private/{p.id}/review", status_code=303)
+        return RedirectResponse(f"/private/{p.id}/step/1", status_code=303)
     passed = sum(1 for c in p.checks or [] if c.get("ok"))
     return render("private_result.html", title="Your private tender", p=p, company=company,
                   passed=passed, total=len(p.checks or []))

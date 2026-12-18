@@ -2165,6 +2165,53 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 .pvcode .pvlock{color:#fff}
 .pvcode h2{margin:.9rem 0 0}
 .pvcodeform .pvf input{max-width:12rem;font-size:1.6rem;letter-spacing:.5em;text-align:center;font-variant-numeric:tabular-nums}
+/* Create tender pages, govt style (templates/private_nit1-3.html) */
+.pvsteps .pvstepi{display:grid;grid-template-columns:1.9rem minmax(0,1fr);gap:0 .7rem;align-items:center;padding:.6rem;border-radius:12px;color:var(--ink)}
+.pvsteps .pvstepi.on{background:var(--hb-soft)}
+.pvsteps .pvstepi.on b{color:var(--hb)}
+.pvyn{border:0;padding:0;min-width:0}
+.pvyn legend{padding:0;font-size:.92rem;font-weight:700}
+.pvyn label{display:inline-flex;align-items:center;gap:.35rem;margin:.55rem 1.25rem 0 0;font-weight:600}
+.pvyn small{display:block}
+.pvcovers{display:grid;gap:.35rem;margin:.9rem 0 0;padding:0;list-style:none;font-size:.88rem}
+.pvcovers li{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;padding:.5rem .75rem;border:1px solid var(--hline);border-radius:10px;color:var(--muted)}
+.pvcovers li.on{border-color:var(--hb);background:var(--hb-soft);color:var(--ink)}
+.pvctag{padding:.1rem .5rem;border-radius:6px;background:var(--paper);font-weight:600}
+.pvboqh{margin:1.75rem 0 0;font-size:1.05rem}
+.pvboqwrap{margin:.75rem 0 0;overflow-x:auto;border:1px solid var(--hline);border-radius:14px}
+.pvboq{width:100%;min-width:32rem;border-collapse:collapse;font-size:.9rem}
+.pvboq th{padding:.55rem .6rem;background:var(--paper);text-align:left;font-size:.8rem;color:var(--faint)}
+.pvboq td{padding:.35rem .4rem;border-top:1px solid var(--hline);vertical-align:top}
+.pvboq td:first-child{width:2.5rem;padding-top:.85rem;text-align:center;color:var(--faint);font-variant-numeric:tabular-nums}
+.pvboq td:nth-child(3){width:8rem}.pvboq td:nth-child(4){width:10rem}
+.pvboq input,.pvboq select{width:100%;min-height:2.4rem;font-size:.9rem}
+.pvboq .pverr{display:block;font-size:.78rem}
+.pvboqmore{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin:.75rem 0 0}
+.pvndocs{display:grid;gap:.5rem;margin:.9rem 0 0;padding:0;list-style:none}
+.pvndocs li{display:grid;grid-template-columns:2.5rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.6rem .8rem;border:1px solid var(--hline);border-radius:12px}
+.pvndocs .pvlet{font-size:.68rem}
+.pvndocs form{margin:0}
+.pvup{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);gap:0 1rem;align-items:end;margin:.5rem 0 0}
+.pvup .pvdrop{margin:1rem 0 0}
+.pvup progress,.pvup #pvdocsaved{grid-column:1 / -1;width:100%}
+/* The govt-style notice on a private tender's page (templates/tender.html) */
+.pvn{margin:1.25rem 0 0}
+.pvnid{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .7rem;border-radius:8px;background:#0F2747;color:#fff;font-weight:800;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+:root[data-theme=dark] .pvnid{background:#1D5BA8}
+.pvn .pvgroup dl>div{grid-template-columns:15rem minmax(0,1fr)}
+.pvncov{display:grid;gap:.4rem;margin:0;padding:.75rem 1rem;list-style:none;border-top:1px solid var(--hline);font-size:.92rem}
+.pvncov ul{margin:.25rem 0 0;padding-left:1.1rem;color:var(--muted)}
+.pvn .pvboqwrap{margin:0;border:0;border-top:1px solid var(--hline);border-radius:0}
+.pvn .pvboq td{padding:.55rem .6rem}
+.pvn .pvboq td:first-child{padding-top:.55rem}
+.pvn .pvboq{min-width:0}
+.pvn .pvboq td:nth-child(3),.pvn .pvboq td:nth-child(4){width:auto}
+.pvn .pvboq td{overflow-wrap:break-word}
+@media (max-width:40rem){.pvn .pvboq td,.pvn .pvboq th{padding:.5rem .4rem}}
+.pvmain>form>section{margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--hline)}
+.pvndl{display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem;border-top:1px solid var(--hline)}
+.pvndl a{display:inline-flex;align-items:center;gap:.4rem}
+.pvnfill{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;margin:1.1rem 0 0;padding:1rem 1.1rem;border-radius:14px;background:var(--hb-soft)}
 a.moreitem{text-decoration:none}
 a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
 @media (max-width:75rem){
@@ -2179,7 +2226,8 @@ a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
 @media (max-width:40rem){
   .pvhero{padding:1.25rem}
   .pvmain{padding:1.1rem 1rem}
-  .pvcols,.pvchecks.two,.pvdocs{grid-template-columns:minmax(0,1fr)}
+  .pvcols,.pvchecks.two,.pvdocs,.pvup{grid-template-columns:minmax(0,1fr)}
+  .pvn .pvgroup dl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
   .pvgroup dl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
   .pvchecks li{grid-template-columns:1.8rem minmax(0,1fr)}
   .pvchecks li em{grid-column:2}

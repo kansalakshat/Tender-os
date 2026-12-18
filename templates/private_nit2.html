@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{#- Create tender, page 2: tender fee, EMD and the work item with its BOQ
+    (GePNIC steps 3 and 4). Canvas board "Govt-style · Publish 2".
+    The BOQ is plain rows of inputs: blank rows are skipped, so it works
+    without JavaScript. -#}
+{% import "_nit.html" as n with context %}
+{% block body %}<section class=pv><div class=wrap>
+{{ n.head() }}
+<div class=pvgrid3>
+{{ n.steps_nav() }}
+
+<form class="pvcard pvmain" method=post action="/private/{{ p.id }}/step/2" id=pvnit>
+ <section id=s3>
+  <p class=pvsub>Step 3 of 8</p>
+  <h2>Tender fee and EMD</h2>
+  <p class=pvsub>Bidders pay you directly by the instruments you picked. Tenderleo never holds this money.</p>
+  <div class=pvcols>
+   {{ n.field('tender_fee', 'Tender fee in rupees', true, 'number', 'Write 0 if there is no fee.', 'min=0 max=1000000 step=1 inputmode=numeric') }}
+   {{ n.yesno('fee_exemption', 'Fee exemption allowed', 'For MSE (Udyam) and DPIIT startups, as in GFR 2017.') }}
+   {{ n.select('emd_type', 'EMD', ['Fixed', 'Percentage'], blank='', id='pvemdtype') }}
+   <div class=pvemd data-emd=Fixed>{{ n.field('emd', 'EMD amount in rupees', false, 'number', 'Write 0 if there is no EMD. Up to 10% of the tender value.', 'min=0 step=1 inputmode=numeric') }}</div>
+   <div class=pvemd data-emd=Percentage>{{ n.field('emd_percent', 'EMD as % of the tender value', false, 'number', 'From 0.1 to 20.', 'min=0.1 max=20 step=0.01 inputmode=decimal') }}</div>
+   {{ n.yesno('emd_exemption', 'EMD exemption allowed', 'MSE and startups give a Bid Securing Declaration instead.') }}
+   {{ n.field('emd_payable_to', 'EMD payable to / at', true, hint='The name on the demand draft or account. For example: Rudra Security Services, Indore', extra='minlength=3 maxlength=120') }}
+  </div>
+  {{ n.area('emd_bank', 'Bank details for the EMD', false, 2, 'Bank, account number and IFSC. Shown only to signed-in companies.', 'maxlength=200') }}
+ </section>
+
+ <section id=s4>
+  <p class=pvsub>Step 4 of 8</p>
+  <h2>Work item</h2>
+  {{ n.field('title', 'Title', true, hint='Say what, where and for how long. 20 to 150 characters.', extra='minlength=20 maxlength=150') }}
+  {{ n.area('scope', 'Work description', true, 5, 'Numbers help: people, area, quantity, shifts. Do not write phone numbers or emails here.', 'minlength=40 maxlength=4000') }}
+  {{ n.area('prequal', 'Pre-qualification', true, 3, 'Who can bid. For example: GST, PAN, PSARA licence, turnover of ₹50 lakh in each of the last 3 years.', 'minlength=5 maxlength=1000') }}
+  <div class=pvcols>
+   {{ n.select('work', 'Product category', works) }}
+   {{ n.select('contract_type', 'Contract type', contract_types, blank='') }}
+   {{ n.field('tender_value', 'Tender value in rupees', false, 'number', 'Your estimate. Needed for EMD as a %.', 'min=0 step=1 inputmode=numeric') }}
+   {{ n.yesno('hide_value', 'Hide the value from bidders') }}
+   {{ n.field('bid_validity_days', 'Bid validity in days', true, 'number', 'How long a bid stays fixed. Usually 90 or 180.', 'min=30 max=365 inputmode=numeric') }}
+   {{ n.field('period_days', 'Period of work in days', true, 'number', extra='min=1 max=3650 inputmode=numeric') }}
+   {{ n.select('state', 'State', states, blank='Pick a state', id='pvstate') }}
+   <label class=pvf><span>District <i>(optional)</i></span>
+    <select name=district id=pvdistrict{{ n.bad('district') }}><option value="">Pick a district</option>
+    {%- for st, ds in districts.items() %}<optgroup label="{{ st }}">
+     {%- for d in ds %}<option{% if values.get('district') == d and values.get('state') == st %} selected{% endif %}>{{ d }}</option>{% endfor %}</optgroup>{% endfor %}</select>{{ n.err('district') }}</label>
+   {{ n.field('pincode', 'Pincode', true, hint='6 digits.', extra='pattern="[1-9][0-9]{5}" maxlength=6 inputmode=numeric') }}
+   {{ n.field('prebid', 'Pre-bid meeting', false, hint='Date, time and place, or online. Leave empty if none.', extra='maxlength=200') }}
+  </div>
+  {{ n.field('site_address', 'Site address', false, hint='Never shown on the tender. Kept for your records.', extra='maxlength=300') }}
+
+  <h3 class=pvboqh>BOQ: items bidders will price</h3>
+  <p class=pvsub>Bidders fill only the rate. Empty rows are skipped. {% if errors.get('boq') %}<b class=pverr>{{ errors.boq }}</b>{% endif %}</p>
+  <div class=pvboqwrap>
+  <table class=pvboq>
+   <thead><tr><th scope=col>Sl</th><th scope=col>Item</th><th scope=col>Quantity</th><th scope=col>Unit</th></tr></thead>
+   <tbody id=pvboqrows>
+   {%- for i in range(1, boq_rows + 1) %}
+   <tr><td>{{ i }}</td>
+    <td><input name="boq_item_{{ i }}" value="{{ values.get('boq_item_%d'|format(i), '') }}" maxlength=200 aria-label="Item {{ i }}"{{ n.bad('boq_item_%d'|format(i)) }}>{{ n.err('boq_item_%d'|format(i)) }}</td>
+    <td><input name="boq_qty_{{ i }}" type=number min=0.001 step=any inputmode=decimal value="{{ values.get('boq_qty_%d'|format(i), '') }}" aria-label="Quantity {{ i }}"{{ n.bad('boq_qty_%d'|format(i)) }}>{{ n.err('boq_qty_%d'|format(i)) }}</td>
+    <td><select name="boq_unit_{{ i }}" aria-label="Unit {{ i }}"{{ n.bad('boq_unit_%d'|format(i)) }}><option value="">Unit</option>
+     {%- for u in units %}<option{% if values.get('boq_unit_%d'|format(i)) == u %} selected{% endif %}>{{ u }}</option>{% endfor %}</select>{{ n.err('boq_unit_%d'|format(i)) }}</td></tr>
+   {%- endfor %}
+   </tbody>
+  </table>
+  </div>
+  <p class=pvboqmore><button class="hbtn ghost" type=button id=pvaddrow hidden>Add a row</button>
+   <small class=pvsub>Up to 50 items.</small></p>
+ </section>
+
+ <div class=pvfoot>
+  <a class="hbtn ghost" href="/private/{{ p.id }}/step/1">{{ icon('arrow-left') }}Back</a>
+  <button class=hbtn type=submit>Save and next: dates and documents{{ icon('arrow-right') }}</button>
+ </div>
+</form>
+{{ n.side() }}
+</div>
+</div></section>
+<script defer src="{{ asset('js/private_nit.js') }}"></script>{% endblock %}
