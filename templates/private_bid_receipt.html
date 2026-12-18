@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{#- Bid acknowledgement, as CPPP prints after a bid is frozen (canvas board
+    "Govt-style · Receipt"). No prices: the receipt may be shown to others; the
+    digest covers the prices and every file, so the bid can be proved later. -#}
+{% block body %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick>Private tender &middot; {{ code }}</p>
+ <h1 class=pvh1>Bid acknowledgement</h1></div>
+ <p class=pvtags><a class="hbtn ghost" href="/private/{{ p.id }}/bid">Back to the bid</a></p>
+</div>
+<div class="pvcard pvreceipt">
+ {%- if b.status != 'submitted' or b.sealed.bid_id != s.bid_id %}<p class="pvnote bad"><b>This bid is {{ labels[b.status]|lower }}.</b></p>{% endif %}
+ <p class=pvrhead><span class=pvnid>{{ s.bid_id }}</span><span class="pvpill ok">{{ icon('check-circle') }}Frozen and submitted</span></p>
+ <dl class=pvdl>
+  <div><dt>Bid ID</dt><dd>{{ s.bid_id }}</dd></div>
+  <div><dt>Tender ID</dt><dd>{{ code }}</dd></div>
+  <div><dt>Tender Reference No.</dt><dd>{{ p.reference_no }}</dd></div>
+  <div><dt>Title</dt><dd>{{ p.title }}</dd></div>
+  <div><dt>Bidder</dt><dd>{{ company.name }}</dd></div>
+  <div><dt>Submitted by</dt><dd>{{ s.bidder.name }}, {{ s.bidder.role }}</dd></div>
+  <div><dt>Submitted at</dt><dd>{{ at }} (India time)</dd></div>
+  <div><dt>Bid submission end</dt><dd>{{ closes }}</dd></div>
+  <div><dt>Bid opening</dt><dd>{{ opens }}</dd></div>
+  {%- for prefix, label in (('fee', 'Tender fee'), ('emd', 'EMD')) %}{% set x = s[prefix] %}
+  <div><dt>{{ label }}</dt><dd>{% if x.mode == 'paid' %}{{ x.instrument }} {{ x.ref }}, {{ x.date }}, {{ x.bank }}{% elif x.mode == 'exempt' %}Exemption claimed{% else %}Not needed{% endif %}</dd></div>
+  {%- endfor %}
+  <div><dt>BOQ</dt><dd>{{ s.boq|length }} row{{ '' if s.boq|length == 1 else 's' }} priced &middot; sealed until the opening</dd></div>
+ </dl>
+ <h2>Documents</h2>
+ <table class=pvrdocs>
+  <thead><tr><th scope=col>Cover</th><th scope=col>Document</th><th scope=col>File</th><th scope=col>SHA-256</th></tr></thead>
+  <tbody>{% for d in s.docs|sort(attribute='slot') %}<tr><td>{{ d.cover }}</td><td>{{ d.doc }}</td><td>{{ d.name }}</td><td><code>{{ d.sha256[:16] }}…</code></td></tr>{% endfor %}</tbody>
+ </table>
+ <p class=pvdigest><b>Bid digest (SHA-256)</b><code>{{ s.digest }}</code></p>
+ <p class=pvsub>The digest is worked out from every file and every rate in the bid. Any change to the bid would change it.</p>
+</div>
+</div></section>{% endblock %}

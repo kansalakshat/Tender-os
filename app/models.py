@@ -304,6 +304,67 @@ class PrivateTender(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+
+class PrivateBid(Base):
+    """A company's bid on a live private tender (app/private_bids.py).
+
+    `draft` is what the bidder is still editing; `sealed` is the copy frozen
+    with the email code, and the only one that counts. Freezing again before
+    bids close replaces it (resubmission); withdrawing empties it. Nobody but
+    the bidder sees either before the bid opening.
+
+    draft / sealed hold: bidder {name, role}, fee and emd {mode, instrument,
+    ref, date, bank}, docs [{cover, doc, name, key, size, type, sha256}] and
+    rates [one per BOQ row]. sealed also keeps the BOQ it was priced on, the
+    total, the time and a SHA-256 digest of all of it, shown on the receipt.
+    """
+
+    __tablename__ = "private_bids"
+    __table_args__ = (
+        UniqueConstraint("tender_id", "company_id", name="uq_private_bids_tender_company"),
+        UniqueConstraint("tender_id", "bid_no", name="uq_private_bids_tender_bid_no"),
+        Index("ix_private_bids_company", "company_id", "updated_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tender_id: Mapped[int] = mapped_column(
+        ForeignKey("private_tenders.id", ondelete="CASCADE"), nullable=False)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # draft (never frozen) | submitted | withdrawn
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="draft",
+                                        server_default="draft")
+    bid_no: Mapped[int | None] = mapped_column(Integer)     # 7 -> BID_TDLEO_000118_0007
+    draft: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
+    sealed: Mapped[dict | None] = mapped_column(JSONType)
+    withdrawals: Mapped[int] = mapped_column(Integer, nullable=False, default=0,
+                                             server_default="0")
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class PrivateQuestion(Base):
+    """A bidder's question on a live private tender, and the buyer's answer.
+    Answers are shown on the tender page without the asker's name, as a
+    corrigendum-style clarification is on CPPP."""
+
+    __tablename__ = "private_questions"
+    __table_args__ = (Index("ix_private_questions_tender", "tender_id", "asked_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tender_id: Mapped[int] = mapped_column(
+        ForeignKey("private_tenders.id", ondelete="CASCADE"), nullable=False)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str | None] = mapped_column(Text)
+    asked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime)
+
 class BidResult(Base):
     """One finished GeM bid: who bid, at what price, who won. The one exception to
     "only active tenders": kept apart from `tenders`, only result fields, and only

@@ -729,8 +729,10 @@ def result(pid: int, db: Session = Depends(get_db), user: User | None = Depends(
     if p.status == "draft":
         return RedirectResponse(f"/private/{p.id}/step/1", status_code=303)
     passed = sum(1 for c in p.checks or [] if c.get("ok"))
+    from .private_bids import bids_ready, buyer_side
+    bidding = buyer_side(db, p) if p.status == "live" and bids_ready(db) else None
     return render("private_result.html", title="Your private tender", p=p, company=company,
-                  passed=passed, total=len(p.checks or []))
+                  passed=passed, total=len(p.checks or []), bidding=bidding)
 
 
 STATUS_LABELS = {"draft": "Draft", "held": "Waiting for our team", "live": "Live",
