@@ -11,7 +11,7 @@
 <form id=f class=b2side data-districts='{{ districts|tojson }}'>
  <p class=b2sidehead><b>Advanced Filters</b> <a href="/browse" class=fclear>Clear All</a></p>
  <label class=b2f><span>Keyword Search</span>
-  <span class=b2in>{{ icon('magnifying-glass') }}<input id=kq autocomplete=off spellcheck=false placeholder="Search tenders..."></span></label>
+  <span class=b2in>{{ icon('magnifying-glass') }}<input id=kq autocomplete=off spellcheck=false placeholder="Search by title or tender number..."></span></label>
  <label class=b2f><span>State</span>
   <select name=state><option value="">All States</option>
   {%- for s in states %}<option>{{ s }}</option>{% endfor -%}
@@ -29,6 +29,14 @@
  <label class=b2f><span>Deadline</span>
   <select name=closing><option value="">Any Time</option><option value=today>Closing today</option>
   <option value=7>Next 7 days</option><option value=30>Next 30 days</option></select></label>
+ {#- Rupees; browse.js turns the choice into min_value/max_value. A tender
+     that states no value matches none of these. -#}
+ <label class=b2f><span>Tender amount</span>
+  <select name=amount><option value="">Any Amount</option>
+  <option value="0-1000000">Under &#8377;10 lakh</option>
+  <option value="1000000-10000000">&#8377;10 lakh &ndash; &#8377;1 crore</option>
+  <option value="10000000-100000000">&#8377;1 &ndash; &#8377;10 crore</option>
+  <option value="100000000-">Over &#8377;10 crore</option></select></label>
  <label class=b2f><span>Company</span>
   <input name=organization autocomplete=off spellcheck=false placeholder="e.g. Railways&hellip;"></label>
  <p class=b2chk><label><input type=checkbox name=open_only checked> Only tenders still open</label></p>
@@ -47,7 +55,7 @@
      box mirrors it (browse.js), so either one can be used. -#}
  <div class=b2search role=search>
   <span class=b2in>{{ icon('magnifying-glass') }}<label class=sr for=q>Search tenders</label>
-  <input id=q name=q form=f autocomplete=off spellcheck=false placeholder="Search tenders..."></span>
+  <input id=q name=q form=f autocomplete=off spellcheck=false placeholder="Search by title or tender number..."></span>
   <button form=f class=hbtn>Search</button>
  </div>
  <div class=b2tools>
@@ -69,7 +77,11 @@
  <div class=b2bar>
   <p class=b2count id=count aria-live=polite>Loading tenders&hellip;</p>
   {#- Only on a narrow screen, where the filters fold away. -#}
+  <span class=b2act>
+  {#- The list as filtered, as a spreadsheet (GET /tenders.csv; browse.js keeps the address current). -#}
+  <a class="hbtn ghost sm" id=csv href="/tenders.csv" rel=nofollow>{{ icon('download') }}Download Excel (CSV)</a>
   <button type=button class="hbtn ghost sm" id=ftoggle aria-expanded=false aria-controls=f>{{ icon('sliders-horizontal') }}Filters</button>
+  </span>
  </div>
  <div class=b2table>
   <table>

@@ -12,7 +12,7 @@ const FIELDS = ['q', 'organization', 'state', 'city', 'sector', 'source_id', 'cl
 const DISTRICTS = JSON.parse(form.dataset.districts);
 // What each filter is called on its chip in the "filters in use" row.
 const LABELS = {q: 'Search', organization: 'Company', state: 'State', city: 'District',
-                sector: 'Category', source_id: 'Portal', closing: 'Deadline'};
+                sector: 'Category', source_id: 'Portal', closing: 'Deadline', amount: 'Amount'};
 
 // The district list follows the state: only that state's districts.
 function cities(keep){
@@ -37,6 +37,10 @@ function params(){
     const v = form[k].value.trim();
     if(v) p.set(k, v);
   }
+  // The amount range is one select ("min-max", rupees) but two API parameters.
+  const [lo, hi] = form.amount.value.split('-');
+  if(lo) p.set('min_value', lo);
+  if(hi) p.set('max_value', hi);
   p.set('sort', form.sort.value);
   // GET /tenders hides past-deadline rows by default, against the server's
   // date. Reading the visitor's clock instead meant a wrong or simply
@@ -78,7 +82,7 @@ for(const b of cats) b.addEventListener('click', () => {
 // button, so taking one off never means hunting for it in the sidebar.
 function chips(){
   const out = [];
-  for(const k of FIELDS){
+  for(const k of [...FIELDS, 'amount']){
     const el = form[k], v = el.value.trim();
     if(!v) continue;
     const shown = el.tagName === 'SELECT' ? el.options[el.selectedIndex].text : v;
@@ -176,6 +180,7 @@ function go(e,off){
   if(e) e.preventDefault();
   offset = off ?? 0;
   const p = params();
+  document.getElementById('csv').href = '/tenders.csv?' + p;
   p.set('limit', LIMIT); p.set('offset', offset);
   // The search lives in the address bar, so a reload, a bookmark or a pasted
   // link all come back to the same page of the same results.
@@ -221,6 +226,8 @@ function seed(){
   for(const k of FIELDS) if(u.has(k) && k !== 'city') form[k].value = u.get(k);
   kq.value = q.value;
   cities(u.get('city'));
+  if(u.has('min_value') || u.has('max_value'))
+    form.amount.value = (u.get('min_value') || '') + '-' + (u.get('max_value') || '');
   if(u.has('sort')) form.sort.value = u.get('sort');
   if(u.get('include_closed') === 'true') form.open_only.checked = false;
   return Math.max(0, parseInt(u.get('offset') || '0', 10) || 0);

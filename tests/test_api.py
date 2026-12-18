@@ -289,3 +289,67 @@ def test_listing_costs_two_queries_whatever_the_page_size(client, session_factor
     assert len(seen) <= 2, len(seen)          # the page + one lookup of source names
     # Past the end there is no row to carry the window count; it still answers.
     assert client.get("/tenders", params={"offset": 500}).json()["total"] == 32
+
+
+# ---- search by tender number, amount range, CSV export ----------------------
+
+def test_search_matches_the_tender_number_as_well_as_the_title(client):
+    # external_ref "b" is the drain; "drain" also finds it by title.
+    assert [t["external_ref"] for t in client.get("/tenders", params={"q": "b"}).json()["items"]] == ["b"]
+    assert total(client, q="drain") == 1
+
+
+def test_amount_range_filters_on_estimated_value(client):
+    assert total(client, min_value=1000000) == 1          # the 90 lakh drain
+    assert total(client, max_value=1000000) == 1          # the 5 lakh computers
+    assert total(client, min_value=0, max_value=100) == 0
+
+
+def _as(client, user):
+    from app.auth import SESSION_COOKIE, make_session
+    client.cookies.clear()
+    if user:
+        client.cookies.set(SESSION_COOKIE, make_session(user))
+    return client
+
+
+def test_csv_export_needs_sign_in_and_returns_the_filtered_list(client, session_factory):
+    from app.models import User
+    r = _as(client, None).get("/tenders.csv?q=drain", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/login?next=%2Fbrowse%3Fq%3Ddrain"
+
+    with session_factory() as db:
+        user = User(email="x@example.com", password_hash="x")
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    r = _as(client, user).get("/tenders.csv", params={"q": "drain"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"]
+    lines = r.text.lstrip("\ufeff").splitlines()
+    assert lines[0].startswith("Tender number,Title,Buyer")
+    assert len(lines) == 2 and lines[1].startswith("b,Construction of RCC drain,CPWD")
+    assert "/t/2," in lines[1]
+
+
+def test_csv_cells_that_look_like_formulas_stay_text():
+    from app.api import _cell
+    assert _cell("=HYPERLINK(1)") == "'=HYPERLINK(1)"
+    assert _cell("-5") == "'-5"
+    assert _cell("Road work") == "Road work"
+    assert _cell(None) == ""
+
+
+def test_csv_export_is_limited_per_user(client, session_factory):
+    from app.api import EXPORTS_PER_HOUR
+    from app.models import User
+    with session_factory() as db:
+        user = User(email="y@example.com", password_hash="x")
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    c = _as(client, user)
+    codes = [c.get("/tenders.csv").status_code for _ in range(EXPORTS_PER_HOUR + 1)]
+    assert codes[:-1] == [200] * EXPORTS_PER_HOUR and codes[-1] == 429

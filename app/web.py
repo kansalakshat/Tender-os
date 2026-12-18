@@ -1754,7 +1754,7 @@ def participate_stop(tender_id: int, db: Session = Depends(get_db),
 # `closing` (a "Closing" button) is kept and turned back into a deadline on
 # reopen; the deadline_to it produced is not, since that date goes stale.
 SEARCH_KEYS = ("q", "organization", "source_id", "state", "city", "sector", "sort",
-               "include_closed", "closing")
+               "include_closed", "closing", "min_value", "max_value")
 MAX_SEARCHES = 50
 
 
