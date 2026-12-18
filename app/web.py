@@ -1488,12 +1488,24 @@ async def cppp_open(request: Request, tender_id: int, db: Session = Depends(get_
 def browse(db: Session = Depends(get_db)) -> str:
     """Read-only view of the whole corpus. Filtering happens in GET /tenders --
     this page is the form around it, not a second query path."""
-    return shared(db, ("browse",), 300, lambda db: render(
-        "browse.html", title="Browse tenders",
-        sources=db.execute(select(Source.id, Source.name).order_by(Source.name)).all(),
+    return shared(db, ("browse",), 300, _browse_page)
+
+
+def _browse_page(db: Session) -> str:
+    rows = db.execute(select(Source.id, Source.name).order_by(Source.name)).all()
+    # The "Private tenders only" box: which source holds them, for the tag the
+    # script puts on each private row, and how many are open now, for its count.
+    pvt = next((sid for sid, name in rows if name == PRIVATE_SOURCE), None)
+    open_private = db.execute(
+        select(func.count()).select_from(Tender)
+        .where(Tender.source_id == pvt, Tender.duplicate_of.is_(None),
+               or_(Tender.deadline.is_(None), Tender.deadline >= today_ist()))
+    ).scalar_one() if pvt is not None else 0
+    return render(
+        "browse.html", title="Browse tenders", sources=rows,
         states=STATES, sectors=sorted(SECTOR_LABELS.items(), key=lambda kv: kv[1]),
-        quick_sectors=BROWSE_QUICK_SECTORS,
-        districts={st: sorted(ds) for st, ds in DISTRICTS.items()}))
+        quick_sectors=BROWSE_QUICK_SECTORS, private_source=pvt, open_private=open_private,
+        districts={st: sorted(ds) for st, ds in DISTRICTS.items()})
 
 
 # The category buttons over the results: short names for the busiest sectors.
@@ -1754,7 +1766,7 @@ def participate_stop(tender_id: int, db: Session = Depends(get_db),
 # `closing` (a "Closing" button) is kept and turned back into a deadline on
 # reopen; the deadline_to it produced is not, since that date goes stale.
 SEARCH_KEYS = ("q", "organization", "source_id", "state", "city", "sector", "sort",
-               "include_closed", "closing")
+               "include_closed", "closing", "private")
 MAX_SEARCHES = 50
 
 

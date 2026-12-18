@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exception_handlers import http_exception_handler
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 
 from . import mailer, oauth, security
@@ -56,7 +56,7 @@ from .schemas import (
     TenderDetailOut,
     TenderOut,
 )
-from .web import asset, render, router as web_router
+from .web import PRIVATE_SOURCE, asset, render, router as web_router
 from .bids import router as bids_router
 from .documents import router as documents_router
 from .private_tenders import router as private_router
@@ -282,6 +282,9 @@ def list_tenders(
     include_closed: bool = Query(
         False, description="Include tenders whose deadline has already passed"
     ),
+    private: bool = Query(
+        False, description="Only private tenders: posted on Tenderleo by verified companies"
+    ),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0, le=1_000_000),
     sort: str = Query("deadline", pattern="^(deadline|published_date|first_seen_at)$"),
@@ -299,6 +302,11 @@ def list_tenders(
         filters.append(Tender.organization.ilike(_contains(organization), escape="\\"))
     if source_id is not None:
         filters.append(Tender.source_id == source_id)
+    if private:
+        # The private tenders are the rows of one source; until the first one
+        # goes live that source does not exist, and the answer is no rows.
+        pvt = [i for i, s in sources(db).items() if s.name == PRIVATE_SOURCE]
+        filters.append(Tender.source_id == pvt[0] if pvt else false())
     # Exact names only: each one picks a regex out of a fixed table, and an
     # unknown one would otherwise silently filter on nothing.
     dialect = db.get_bind().dialect.name
