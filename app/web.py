@@ -1358,12 +1358,16 @@ def tender_detail(
         pt = db.execute(select(PrivateTender).where(PrivateTender.tender_id == t.id)
                         ).scalar_one_or_none()
         private = {"name": pt.contact_name if pt and user else "",
-                   "email": pt.contact_email if pt and user else "", "nit": None}
+                   "email": pt.contact_email if pt and user else "", "nit": None,
+                   "bidding": None}
         # Written with the govt-style pages: the notice section by section.
         # public_view() leaves out the openers, invited list and site address.
         if pt is not None and pt.tender_no and (pt.nit or {}).get("basic"):
             from .private_nit import public_view
             private["nit"] = public_view(pt, signed_in=user is not None)
+            from .private_bids import bids_ready, tender_side
+            if bids_ready(db) and pt.status == "live":
+                private["bidding"] = tender_side(db, pt, user, company)
     return render(
         "tender.html", title=t.title[:60], t=t, company=company, raw=raw,
         state=state, city=city, tmap=tender_map(state, city), today=today, page_url=page_url,

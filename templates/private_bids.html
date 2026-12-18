@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{#- My bids: every private tender this company has started or frozen a bid on,
+    like "My Active Bids" on CPPP. -#}
+{% block body %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick>More &middot; Private tenders</p>
+ <h1 class=pvh1>My bids</h1>
+ <p class=pvsub>Bids your company made on private tenders. Only frozen bids are opened.</p></div>
+ <p class=pvtags><a class="hbtn ghost" href="/browse?private=true">See private tenders</a></p>
+</div>
+<section class="pvcard pvmain">
+ {%- if not items %}
+ <p class=pvsub>No bids yet. Open a private tender and press <b>Ready to fill this tender</b>.</p>
+ {%- else %}
+ <ul class=pvlist>
+ {%- for x in items %}
+  <li><span class="pvpill{{ ' ok' if x.b.status == 'submitted' else '' }}">{{ x.label }}</span>
+   <a href="/private/{{ x.p.id }}/bid"><b>{{ x.p.title }}</b></a>
+   <small>{{ x.code }}{% if x.bid_id %} &middot; {{ x.bid_id }}{% endif %} &middot; {{ ('closes ' if x.open else 'closed ') ~ x.closes }}
+   {%- if x.b.sealed %} &middot; <a href="/private/{{ x.p.id }}/bid/receipt">Receipt</a>{% endif %}</small></li>
+ {%- endfor %}
+ </ul>
+ {%- endif %}
+</section>
+</div></section>{% endblock %}

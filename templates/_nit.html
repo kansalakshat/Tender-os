@@ -4,8 +4,8 @@
 {%- macro bad(name) %}{% if errors.get(name) %} aria-invalid=true aria-describedby="e-{{ name }}"{% endif %}{% endmacro -%}
 {%- macro req(required) %}{% if required %} <em>*</em>{% else %} <i>(optional)</i>{% endif %}{% endmacro -%}
 
-{%- macro field(name, label, required=false, type='text', hint='', extra='', form='') -%}
-<label class=pvf><span>{{ label }}{{ req(required) }}</span>
+{%- macro field(name, label, required=false, type='text', hint='', extra='', form='', tag=true) -%}
+<label class=pvf><span>{{ label }}{% if tag %}{{ req(required) }}{% endif %}</span>
  <input name="{{ name }}" type="{{ type }}" value="{{ values.get(name, '') }}"{% if form %} form="{{ form }}"{% endif %}{% if required %} required{% endif %}{{ bad(name) }} {{ extra|safe }}>
  {%- if hint %}<small>{{ hint }}</small>{% endif %}{{ err(name) }}</label>
 {%- endmacro -%}

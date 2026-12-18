@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{#- A bid on a private tender, in GePNIC's order (canvas board "Govt-style · Bid").
+    The fields belong to the form at the bottom through form=bidform, so the
+    document forms are not nested in it. Uploading needs JavaScript; everything
+    else, the BOQ sheet included, works without it. See app/private_bids.py. -#}
+{% import "_nit.html" as n with context %}
+{% block body %}{% set off = '' if can_edit else ' disabled' %}<section class=pv><div class=wrap>
+<div class=pvhead>
+ <div><p class=pvkick>Private tender &middot; Bid</p>
+ <h1 class=pvh1>{{ p.title }}</h1>
+ <p class=pvsub>{{ p.district ~ ', ' if p.district else '' }}{{ p.state }} &middot; bids close {{ closes }}</p></div>
+ <p class=pvtags>
+  <span class=pvnid>{{ code }}</span>
+  {%- if bid_id %}<span class=pvpill>{{ bid_id }}</span>{% endif %}
+  <span class="pvpill{{ ' ok' if b and b.status == 'submitted' else '' }}">{{ labels[b.status] if b else 'Not started' }}</span>
+  <a class="hbtn ghost" href="/t/{{ p.tender_id }}">Tender page</a></p>
+</div>
+{% if note %}<div class="pvnote ok" role=status><b>{{ note }}</b></div>{% endif %}
+{% if errors %}<div class="pvnote bad" role=alert><b>Please fix {{ errors|length }} thing{{ '' if errors|length == 1 else 's' }} below.</b>
+ {%- if errors.get('freeze') %} {{ errors.freeze }}{% endif %}{% if errors.get('withdraw') %} {{ errors.withdraw }}{% endif %}</div>{% endif %}
+{% if not can_edit %}<div class=pvnote role=status><b>{{ why }}</b></div>{% endif %}
+
+<div class=pvgrid3>
+<nav class="pvcard pvsteps" aria-label="Bid steps">
+ {%- for s in steps %}
+ <a class=pvstepi href="#s{{ loop.index }}"><span>{{ loop.index }}</span><b>{{ s }}</b></a>
+ {%- endfor %}
+ <a class=pvstepi href="#questions"><span>?</span><b>Seek clarification</b></a>
+</nav>
+
+<div class="pvcard pvmain">
+ {%- if b and b.sealed %}
+ <div class="pvres ok">
+  <span class=pvpill>{{ icon('check-circle') }}Submitted</span>
+  <h2>Your bid {{ b.sealed.bid_id }} is frozen</h2>
+  <p>Frozen {{ shown(b.submitted_at) }}. It opens with the others on {{ shown(p.opening_at) }}.
+   {%- if can_edit %} You can change it and freeze again until {{ closes }}; the last frozen bid counts.{% endif %}</p>
+  <p class=pvacts><a class=hbtn href="/private/{{ p.id }}/bid/receipt">See the receipt{{ icon('arrow-right') }}</a></p>
+ </div>
+ {%- endif %}
+
+ <section id=s1>
+  <p class=pvsub>Step 1 of 7</p>
+  <h2>Agree to the terms</h2>
+  <ul class=pvterms>
+   <li>Read the NIT and the tender documents on the <a href="/t/{{ p.tender_id }}">tender page</a>.</li>
+   <li>Your bid stays valid for {{ p.nit.work.bid_validity_days }} days from the bid opening.</li>
+   <li>Pay the tender fee and EMD to the buyer, not to Tenderleo. Tenderleo never takes this money.</li>
+   <li>Your files and prices are sealed: nobody sees them before the opening on {{ shown(p.opening_at) }}.</li>
+  </ul>
+  <label class=pvagree><input type=checkbox name=agree value=yes form=bidform{% if values.agree == 'yes' %} checked{% endif %}{{ off }}>
+   <span>I have read the tender documents and agree to bid by their terms.</span></label>
+ </section>
+
+ <section id=s2>
+  <p class=pvsub>Step 2 of 7</p>
+  <h2>Bidder details</h2>
+  <dl class=pvdl><div><dt>Company</dt><dd>{{ company.name }}</dd></div>
+   <div><dt>Email</dt><dd>{{ user.email }}</dd></div></dl>
+  <div class=pvcols>
+   {{ n.field('bidder_name', 'Your name', true, extra='maxlength=80 autocomplete=name' ~ off, form='bidform') }}
+   {{ n.field('bidder_role', 'Your designation', true, hint='For example: Director', extra='maxlength=80' ~ off, form='bidform') }}
+  </div>
+ </section>
+
+ {%- for prefix, label, due, exempt_ok, step in (('fee', 'Tender fee', fee_due, fee.fee_exemption, 3), ('emd', 'EMD', emd_due, fee.emd_exemption, 4)) %}
+ <section id=s{{ step }}>
+  <p class=pvsub>Step {{ step }} of 7</p>
+  <h2>{{ label }}</h2>
+  {%- if due <= 0 %}
+  <p class=pvnote>This tender has no {{ label|lower }}.</p>
+  {%- else %}
+  <p class=pvsub>{{ inr(due) }}, payable to <b>{{ fee.emd_payable_to }}</b>{% if fee.emd_bank %} &middot; {{ fee.emd_bank }}{% endif %}.
+   Pay it, then write the instrument details here.{% if exempt_ok %} MSE (Udyam) and DPIIT startups can claim exemption{{ ' with a Bid Securing Declaration' if prefix == 'emd' else '' }}.{% endif %}</p>
+  <fieldset class="pvf pvyn"{{ n.bad(prefix ~ '_mode') }}><legend>How {{ label == 'EMD' and 'is the EMD' or 'is the fee' }} given <em>*</em></legend>
+   <label><input type=radio name="{{ prefix }}_mode" value=paid form=bidform{% if values[prefix ~ '_mode'] == 'paid' %} checked{% endif %}{{ off }}> Paid</label>
+   {%- if exempt_ok %}
+   <label><input type=radio name="{{ prefix }}_mode" value=exempt form=bidform{% if values[prefix ~ '_mode'] == 'exempt' %} checked{% endif %}{{ off }}> Exempted (MSE / Startup)</label>
+   {%- endif %}{{ n.err(prefix ~ '_mode') }}</fieldset>
+  <div class=pvcols data-pay="{{ prefix }}">
+   <label class=pvf><span>Instrument type</span>
+    <select name="{{ prefix }}_instrument" form=bidform{{ n.bad(prefix ~ '_instrument') }}{{ off }}><option value="">Pick one</option>
+    {%- for i in instruments %}<option{% if values[prefix ~ '_instrument'] == i %} selected{% endif %}>{{ i }}</option>{% endfor %}</select>{{ n.err(prefix ~ '_instrument') }}</label>
+   {{ n.field(prefix ~ '_ref', 'Instrument / UTR number', false, extra='maxlength=40' ~ off, form='bidform', tag=false) }}
+   {{ n.field(prefix ~ '_date', 'Date', false, 'date', extra=off, form='bidform', tag=false) }}
+   {{ n.field(prefix ~ '_bank', 'Bank', false, extra='maxlength=80' ~ off, form='bidform', tag=false) }}
+  </div>
+  {%- endif %}
+ </section>
+ {%- endfor %}
+
+ {%- set exempt_any = (fee.fee_exemption and fee_due > 0) or (fee.emd_exemption and emd_due > 0) %}
+ <section id=s5>
+  <p class=pvsub>Step 5 of 7</p>
+  <h2>Cover documents</h2>
+  <p class=pvsub>One file for each document the buyer asked for. PDF, JPG or PNG, up to 4 MB each.{% if not enabled %} Upload is coming soon.{% endif %}</p>
+  {%- set rows = slots + ([{'slot': 'exempt', 'cover': 1, 'cover_type': 'Only if you claim exemption', 'doc': 'Exemption certificate (Udyam / DPIIT)'}] if exempt_any else []) %}
+  <ul class=pvbdocs>
+  {%- for s in rows %}
+   {%- set up = uploaded.get(s.slot) %}
+   <li data-slot="{{ s.slot }}" class="{{ 'ok' if up else '' }}">
+    <span class=pvlet>C{{ s.cover }}</span>
+    <span class=pvptxt><b>{{ s.doc }}</b>
+     <small class=pvbstate>{% if up %}{{ icon('check') }}<a href="/private/{{ p.id }}/bid/doc/{{ s.slot }}">{{ up.name }}</a> &middot; {{ (up.size / 1024)|round(0)|int }} KB{% else %}Cover {{ s.cover }}{{ ': ' ~ s.cover_type if s.cover_type else '' }}{% endif %}</small></span>
+    {%- if can_edit and enabled %}
+    <span class=pvbact>
+     <label class="hbtn ghost pvbfile">{{ 'Replace' if up else 'Upload' }}<input type=file accept="application/pdf,image/jpeg,image/png" data-slot="{{ s.slot }}"></label>
+     {%- if up %}<form method=post action="/private/{{ p.id }}/bid/doc/remove"><input type=hidden name=slot value="{{ s.slot }}"><button class="hbtn ghost" type=submit>Remove</button></form>{% endif %}
+    </span>
+    {%- endif %}
+   </li>
+  {%- endfor %}
+  </ul>
+  <noscript><p class=pverr>Uploading needs JavaScript.</p></noscript>
+ </section>
+
+ <section id=s6>
+  <p class=pvsub>Step 6 of 7</p>
+  <h2>BOQ: your rates</h2>
+  <p class=pvsub>Rates in rupees before GST. Type them here, or download the BOQ, fill only the Rate column, and upload it. Uploading reloads this page, so press Save first if you typed other details.</p>
+  <div class=pvboqwrap>
+  <table class="pvboq pvbrate">
+   <thead><tr><th scope=col>Sl</th><th scope=col>Item and quantity</th><th scope=col>Rate (₹)</th><th scope=col>Amount</th></tr></thead>
+   <tbody>
+   {%- for row, amt in boq %}
+   <tr><td>{{ loop.index }}</td><td><b>{{ row.item }}</b><small>{{ row.qty }} &times; {{ row.unit }}</small></td>
+    <td><input name="rate_{{ loop.index }}" form=bidform inputmode=decimal value="{{ values.get('rate_%d'|format(loop.index), '') }}" data-qty="{{ row.qty }}" aria-label="Rate for row {{ loop.index }}"{{ n.bad('rate_%d'|format(loop.index)) }}{{ off }}>{{ n.err('rate_%d'|format(loop.index)) }}</td>
+    <td class=pvbamt>{{ inr(amt) if amt is not none else '' }}</td></tr>
+   {%- endfor %}
+   </tbody>
+   <tfoot><tr><td colspan=3>Total before GST</td><td id=bidtotal>{{ inr(total) if total is not none else 'Fill every rate' }}</td></tr></tfoot>
+  </table>
+  </div>
+  <p class=pvboqmore>
+   <a class="hbtn ghost" href="/private/{{ p.id }}/boq.csv" download>{{ icon('download') }}Download BOQ (CSV)</a>
+   {%- if can_edit %}
+   <label class="hbtn ghost pvbfile" id=bidcsvlabel hidden>Upload filled BOQ<input type=file id=bidcsv accept=".csv,text/csv"></label>
+   <small class=pvsub id=bidcsvstate role=status></small>
+   {%- endif %}</p>
+ </section>
+
+ <form method=post action="/private/{{ p.id }}/bid" id=bidform data-pid="{{ p.id }}">
+  <section id=s7>
+   <p class=pvsub>Step 7 of 7</p>
+   <h2>Freeze bid</h2>
+   {%- if can_edit %}
+   {%- if gaps %}
+   <div class=pvnote><b>Still to do before you can freeze:</b>
+    <ul class=pvtodo>{% for g in gaps %}<li>{{ g }}</li>{% endfor %}</ul></div>
+   {%- elif b %}
+   <p class=pvsub>Everything needed is filled. Freezing sends a 4 digit code to {{ user.email }}; your bid is submitted after the code.</p>
+   {%- else %}
+   <p class=pvsub>Fill the steps above and press Save. Nothing is sent to the buyer until you freeze the bid.</p>
+   {%- endif %}
+   {%- endif %}
+  </section>
+  {%- if can_edit %}
+  <div class=pvfoot>
+   <span class=pvsub>Saved drafts are not bids. Only a frozen bid is opened.</span>
+   <span class=pvsend>
+    <button class="hbtn ghost" type=submit name=go value=save>Save</button>
+    <button class=hbtn type=submit name=go value=freeze>Freeze bid{{ icon('lock-simple') }}</button></span>
+  </div>
+  {%- endif %}
+ </form>
+
+ {%- if can_withdraw %}
+ <form method=post action="/private/{{ p.id }}/bid/withdraw" class=pvwithdraw>
+  <h3>Withdraw your bid</h3>
+  <p class=pvsub>A withdrawn bid is not opened. You can freeze a bid again before bids close. Withdrawals left: {{ withdrawals_left }}.</p>
+  <label class=pvagree><input type=checkbox name=confirm value=yes required>
+   <span>Withdraw {{ bid_id }}.</span></label>
+  <button class="hbtn ghost" type=submit>Withdraw bid</button>
+ </form>
+ {%- endif %}
+
+ <section id=questions class=pvqsec>
+  <h2>Seek clarification</h2>
+  <p class=pvsub>Ask the buyer until {{ clar_end or 'the clarification end' }}. Answers are shown on the tender page for every bidder, without your name.</p>
+  {%- if questions %}
+  <ol class=pvqa>{% for q in questions %}<li><p><b>Q.</b> {{ q.question }}</p>
+   {%- if q.answer %}<p><b>A.</b> {{ q.answer }}</p>{% else %}<small>Waiting for the buyer's answer</small>{% endif %}</li>{% endfor %}</ol>
+  {%- endif %}
+  {%- if can_ask %}
+  <form method=post action="/private/{{ p.id }}/questions" class=pvqaform>
+   {{ n.area('question', 'Your question', true, 3, 'No phone numbers, emails or links: the answer is public.', 'minlength=10 maxlength=1000') }}
+   <button class=hbtn type=submit>Send question</button>
+  </form>
+  {%- endif %}
+ </section>
+</div>
+
+<aside class=pvside>
+ <section class="pvcard dash">
+  <h3>Like a govt portal</h3>
+  <ul><li>Fee and EMD go to the buyer directly</li>
+   <li>Files and prices are sealed until the opening</li>
+   <li>The email code proves it is you who froze the bid</li></ul>
+ </section>
+ <section class=pvcard>
+  <h3>Your bids</h3>
+  <p><a href="/private/bids">See all your bids</a></p>
+ </section>
+</aside>
+</div>
+</div></section>
+<script defer src="{{ asset('js/private_bid.js') }}"></script>{% endblock %}

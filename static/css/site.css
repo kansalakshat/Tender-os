@@ -2228,6 +2228,50 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 .pvndl{display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem;border-top:1px solid var(--hline)}
 .pvndl a{display:inline-flex;align-items:center;gap:.4rem}
 .pvnfill{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;margin:1.1rem 0 0;padding:1rem 1.1rem;border-radius:14px;background:var(--hb-soft)}
+/* Bidding on a private tender (templates/private_bid*.html) */
+.pvnote.ok{background:var(--ok-soft,#E7F6EE);border-color:transparent}
+.pvterms{margin:.75rem 0 0;padding-left:1.1rem;line-height:1.6;font-size:.92rem;color:var(--muted)}
+.pvdl{margin:.9rem 0 0;border:1px solid var(--hline);border-radius:14px;overflow:hidden}
+.pvdl>div{display:grid;grid-template-columns:13rem minmax(0,1fr);gap:1rem;padding:.6rem 1rem;font-size:.92rem}
+.pvdl>div+div{border-top:1px solid var(--hline)}
+.pvdl dt{color:var(--faint)}.pvdl dd{margin:0;overflow-wrap:anywhere}
+.pvbdocs{display:grid;gap:.5rem;margin:.9rem 0 0;padding:0;list-style:none}
+.pvbdocs li{display:grid;grid-template-columns:2.5rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.6rem .8rem;border:1px solid var(--hline);border-radius:12px}
+.pvbdocs li.ok{border-color:var(--ok,#1F8F55)}
+.pvbdocs .pvlet{font-size:.72rem}
+.pvbstate{display:block;overflow-wrap:anywhere}
+.pvbact{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:flex-end}
+.pvbact form{margin:0}
+.pvbfile{position:relative;cursor:pointer}
+.pvbfile input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.pvbfile:focus-within{outline:2px solid var(--hb);outline-offset:2px}
+.pvboq.pvbrate{min-width:0}
+.pvbrate td:nth-child(2) b{display:block;font-weight:600}
+.pvbrate td:nth-child(2) small{color:var(--faint)}
+.pvbrate td:nth-child(3){width:8rem}.pvbrate td:nth-child(4){width:7.5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pvbrate th:nth-child(4){text-align:right}
+@media (max-width:40rem){.pvbrate thead{display:none}.pvbrate tbody,.pvbrate tfoot{display:block}.pvbrate tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem .75rem;align-items:center;padding:.7rem .8rem}.pvbrate tbody tr+tr,.pvbrate tfoot tr{border-top:1px solid var(--hline)}.pvboq.pvbrate td{display:block;width:auto;padding:0;border:0}.pvbrate tbody td:first-child{display:none}.pvbrate td:nth-child(2){grid-column:1 / -1}.pvbrate td:nth-child(3) input{max-width:10rem}.pvbrate tfoot td{padding:0;text-align:left}.pvbrate tfoot td:last-child{text-align:right}}
+.pvbrate input{width:100%;min-width:0;text-align:right;font-variant-numeric:tabular-nums}
+.pvyn input{flex:none;width:auto;margin:0}
+.pvbrate tfoot td{padding:.7rem .6rem;border-top:2px solid var(--hline);font-weight:800}
+.pvbrate tfoot td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.pvwithdraw{margin:2rem 0 0;padding:1.1rem;border:1px solid var(--hline);border-radius:14px}
+.pvwithdraw h3{margin:0}
+.pvqsec{margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--hline)}
+.pvqa{display:grid;gap:.6rem;margin:.9rem 0 0;padding:0;list-style:none}
+.pvqa li{padding:.75rem 1rem;border:1px solid var(--hline);border-radius:12px;font-size:.92rem}
+.pvqa p{margin:0 0 .35rem;overflow-wrap:anywhere}
+.pvqa small{color:var(--faint)}
+.pvqaform{margin:.75rem 0 0}
+.pvqaform .hbtn{margin-top:.5rem}
+.pvn .pvqa{margin:0;padding:.75rem 1rem;border-top:1px solid var(--hline)}
+.pvreceipt{padding:1.5rem}
+.pvrhead{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:0}
+.pvrdocs{width:100%;margin:.6rem 0 0;border-collapse:collapse;font-size:.88rem}
+.pvrdocs th{padding:.5rem;text-align:left;font-size:.78rem;color:var(--faint);background:var(--paper)}
+.pvrdocs td{padding:.5rem;border-top:1px solid var(--hline);overflow-wrap:anywhere}
+.pvdigest{display:grid;gap:.3rem;margin:1.25rem 0 0;padding:.9rem 1rem;border-radius:12px;background:var(--paper)}
+.pvdigest code{font-size:.8rem;overflow-wrap:anywhere}
 a.moreitem{text-decoration:none}
 a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
 @media (max-width:75rem){
@@ -2243,7 +2287,10 @@ a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
   .pvhero{padding:1.25rem}
   .pvmain{padding:1.1rem 1rem}
   .pvcols,.pvchecks.two,.pvdocs,.pvup{grid-template-columns:minmax(0,1fr)}
-  .pvn .pvgroup dl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
+  .pvn .pvgroup dl>div,.pvdl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
+  .pvbdocs li{grid-template-columns:2.5rem minmax(0,1fr)}
+  .pvbact{grid-column:1 / -1;justify-content:flex-start}
+  .pvrdocs th:nth-child(4),.pvrdocs td:nth-child(4){display:none}
   .pvgroup dl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
   .pvchecks li{grid-template-columns:1.8rem minmax(0,1fr)}
   .pvchecks li em{grid-column:2}

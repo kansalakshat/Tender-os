@@ -25,4 +25,9 @@
   {%- else %}<p class=pvndl>No documents.</p>{% endif %}
  </section>
  <section class=pvgroup><div class=pvghead><b>Tender Inviting Authority</b></div>{{ rows(nit.tia) }}</section>
+ {%- if answers %}
+ <section class=pvgroup id=clarifications><div class=pvghead><b>Clarifications</b><small>{{ answers|length }} answered</small></div>
+  <ol class=pvqa>{% for x in answers %}<li><p><b>Q.</b> {{ x.q }}</p><p><b>A.</b> {{ x.a }}</p><small>Answered {{ x.at }}</small></li>{% endfor %}</ol>
+ </section>
+ {%- endif %}
 </div>
