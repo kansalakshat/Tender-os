@@ -715,6 +715,32 @@ def test_before_migration_0020_pages_say_coming_soon_and_the_site_works(env, mon
     assert "/private/post" in c.get("/about").text
 
 
+def test_new_code_on_a_database_before_migration_0021_says_opens_soon(env, monkeypatch):
+    """Vercel deploys code before anyone runs migrations. With the tables of
+    0020 but not 0021's columns, the private pages must answer 503, not crash,
+    and a private tender's page must still open."""
+    c, u, store, sf = env
+    approved(c, u, sf)
+    pid = saved_id(save(c))
+    submit_with_code(c, pid)
+    s = sf()
+    tid = s.get(PrivateTender, pid).tender_id
+    s.close()
+    from sqlalchemy import text
+    with sf().get_bind().begin() as conn:       # private_tenders as 0020 left it
+        conn.execute(text("ALTER TABLE private_tenders RENAME COLUMN tender_no TO old_no"))
+    monkeypatch.setattr(pt, "_READY", False)
+    as_(c, u["a"])
+    for path in ("/private", "/private/new", f"/private/{pid}", f"/private/{pid}/step/1",
+                 "/private/access"):
+        r = c.get(path, follow_redirects=False)
+        assert r.status_code == 503 and "opens soon" in r.text, path
+    assert as_(c, u["boss"]).get("/admin/private").status_code == 503
+    for who in (None, u["b"]):
+        r = as_(c, who).get(f"/t/{tid}")
+        assert r.status_code == 200 and "Basic details" not in r.text
+
+
 def test_authorisation_letter_format_downloads(env):
     c, u, *_ = env
     r = as_(c, u["a"]).get("/private/letter.txt")

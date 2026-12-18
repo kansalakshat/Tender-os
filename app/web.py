@@ -1353,7 +1353,8 @@ def tender_detail(
     # Posted on Tenderleo by a verified company: who to send a bid to. The email
     # is for signed-in visitors only; the phone and site address are never shown.
     private = None
-    if src is not None and src.name == PRIVATE_SOURCE:
+    from .private_tenders import schema_ready
+    if src is not None and src.name == PRIVATE_SOURCE and schema_ready(db):
         pt = db.execute(select(PrivateTender).where(PrivateTender.tender_id == t.id)
                         ).scalar_one_or_none()
         private = {"name": pt.contact_name if pt and user else "",

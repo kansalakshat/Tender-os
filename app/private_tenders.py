@@ -53,19 +53,27 @@ log = logging.getLogger(__name__)
 _READY = False
 
 
-def tables_ready(db: Session = Depends(get_db)) -> None:
-    """Vercel does not run migrations. If this code is deployed before migration
-    0020 has run on the database, every page here answers 503 "coming soon"
-    instead of failing, and the rest of the site is untouched. Once both tables
-    are seen the answer is remembered for the life of the process."""
+def schema_ready(db: Session) -> bool:
+    """True once the private tender tables are there with migration 0021's
+    columns. Vercel does not run migrations, so new code can run on an old
+    database for a while; this says whether it is safe to query them. Once true,
+    it is remembered for the life of the process."""
     global _READY
     if _READY:
-        return
-    names = set(inspect(db.get_bind()).get_table_names())
-    if {"buyer_access_requests", "private_tenders"} <= names:
+        return True
+    insp = inspect(db.get_bind())
+    names = set(insp.get_table_names())
+    if {"buyer_access_requests", "private_tenders"} <= names and \
+            "tender_no" in {c["name"] for c in insp.get_columns("private_tenders")}:
         _READY = True
-        return
-    raise HTTPException(503, "Posting private tenders opens soon. Please check back in a little while.")
+    return _READY
+
+
+def tables_ready(db: Session = Depends(get_db)) -> None:
+    """Before migrations 0020 and 0021 have run, every page here answers 503
+    "opens soon" instead of failing, and the rest of the site is untouched."""
+    if not schema_ready(db):
+        raise HTTPException(503, "Posting private tenders opens soon. Please check back in a little while.")
 
 
 router = APIRouter(dependencies=[Depends(tables_ready)])
