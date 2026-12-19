@@ -8,9 +8,9 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.connectors import tenderdetail
-from app.connectors.tenderdetail import SEARCH, TenderDetailConnector, rupees
-from app.models import today_ist
-from app.models import Source, Tender
+from app.connectors.tenderdetail import FIELDS, SEARCH, TenderDetailConnector, rupees
+from app.facts import tender_facts
+from app.models import Source, Tender, today_ist
 
 BASE = "https://www.tenderdetail.com"
 
@@ -22,14 +22,24 @@ def card(tid):
 def notice(rows, kind="Gem"):
     cells = "".join(f'<div class="ai-sum-row"><span class="ai-sum-lbl">{k}</span>'
                     f'<span class="ai-sum-val">{v}</span></div>' for k, v in rows.items())
+    # The overview box, the page's JSON-LD and its documents list, as on the live site.
+    overview = "".join(f'<div class="sg-cell"><div class="sg-lbl">{k}</div>'
+                       f'<div class="sg-val">{v}</div></div>'
+                       for k, v in (("Bidding Type", "Reverse Auction"),
+                                    ("EMD Exemption", "Available"), ("Quantity", "1,200")))
+    ld = ('<script type="application/ld+json">{"@type": "Dataset", "additionalProperty":'
+          ' [{"name": "Tender Category", "value": "Goods"}]}</script>')
+    docs = ('<div class="docs-list"><div class="doc-meta"><h4>bid.pdf</h4></div>'
+            '<div class="doc-meta"><h4>boq.xlsx</h4></div></div>')
     return (f'{cells}<div class="ks-cell"><div class="ks-lbl">Tender Type</div>'
-            f'<div class="ks-val green"> <span>{kind}</span> </div></div>')
+            f'<div class="ks-val green"> <span>{kind}</span> </div></div>{overview}{ld}{docs}')
 
 
 VHF = {"Authority Name": "Indian Air Force", "Work Description": "Digital VHF transceiver",
        "Tender No": "GEM/2026/B/8238616", "City": "Dibrugarh", "State": "Assam",
        "Publish Date": "18 Dec 2026", "Submission Date": "21 Dec 2099",
-       "Tender Value": "8.44 Lakhs", "EMD": "21123"}
+       "Tender Value": "8.44 Lakhs", "EMD": "21123", "Open Date": "22 Dec 2099",
+       "Tender Fee": "1865"}
 HELD = {**VHF, "Tender No": "GEM/2026/B/1000001", "Work Description": "Office chairs"}
 KERALA = {**VHF, "Tender No": "TN-6/2026-27/22", "Work Description": "School repairs"}
 # About one notice in seven has no summary rows; its JSON-LD and key figures remain.
@@ -90,7 +100,11 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         td = Source(name="Tender Detail", base_url=BASE, license="owner-permission")
         gem = Source(name="GeM", base_url="https://bidplus.gem.gov.in", license="p")
         db.add_all([td, gem]); db.flush()
-        db.add(Tender(source_id=td.id, external_ref="3", title="Old", source_url="u"))
+        db.add(Tender(source_id=td.id, external_ref="3", title="Old", source_url="u",
+                      raw_payload={"v": FIELDS}))
+        # Saved by an earlier version, without the newer details: read again once.
+        db.add(Tender(source_id=td.id, external_ref="1", title="VHF", source_url="u",
+                      raw_payload={"reference_no": "GEM/2026/B/8238616"}))
         own = Tender(source_id=gem.id, external_ref="GEM/2026/B/1000001", title="Chairs",
                      source_url="g")
         db.add(own); db.commit()
@@ -101,7 +115,7 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
     conn.rate_limit_seconds = 0
     summary = conn.run()
     assert summary.status == "ok", summary.message
-    assert summary.new == 4                                  # 1, 4, 5 and 6
+    assert summary.new == 3                                  # 4, 5 and 6; 1 updated
 
     notices = sorted(p for p in requested if "TenderNotice" in p)
     assert notices == [f"/Indian-Tenders/TenderNotice/{i}/ab12cd" for i in (1, 2, 4, 5, 6)]  # never 9
@@ -112,6 +126,11 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         assert t.estimated_value == 844000 and str(t.deadline) == "2099-12-21"
         assert t.raw_payload["reference_no"] == "GEM/2026/B/8238616"
         assert t.raw_payload["emd_amount"] == 21123 and "|Assam|" in t.states
+        facts = dict((label, value) for label, value, _ in tender_facts(t))
+        assert facts["Quantity"] == "1,200" and facts["Category"] == "Goods"
+        assert facts["Bid type"] == "Reverse Auction" and facts["Bids opened at"] == "22 Dec 2099"
+        assert facts["EMD exemption"] == "Available" and facts["Document fee"] == "Rs 1,865"
+        assert facts["Attached documents"] == "bid.pdf, boq.xlsx"
         assert db.query(Tender).filter_by(external_ref="2").count() == 0   # not GeM
         assert db.query(Tender).filter_by(external_ref="4").one().duplicate_of == own_id
         bare = db.query(Tender).filter_by(external_ref="5").one()

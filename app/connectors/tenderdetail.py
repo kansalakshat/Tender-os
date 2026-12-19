@@ -48,6 +48,8 @@ NO_MATCH = 100_000
 # A date with more bids than REACHABLE is read again in these orders too. Ties (bids
 # with no value) may still hide a few on such a day; on 19 Dec 2026 one day had 10,034.
 MORE_ORDERS = ("TenderValue-D", "SubmDate")
+# Bumped when notice_row() saves more: a stored row from an older version is read again.
+FIELDS = 2
 _NOTICE = re.compile(r'href="(/Indian-Tenders/TenderNotice/(\d+)/\w+)"')
 _DATES = ("%d %b %Y", "%b %d, %Y")       # summary rows, JSON-LD
 _UNITS = {"": 1, "lakh": 10**5, "lakhs": 10**5, "crore": 10**7, "crores": 10**7}
@@ -84,12 +86,15 @@ def _dataset(tree: HTMLParser) -> dict:
 
 def notice_fields(page: str) -> dict[str, str]:
     """A notice page's label -> value pairs: the summary rows, the key-figure strip
-    (which alone says "Tender Type"), then the page's JSON-LD for what a page without
-    the summary (about one in seven) still has: title, dates and place. No buyer there."""
+    (which alone says "Tender Type"), the overview box (quantity, bidding type, EMD
+    exemption), then the page's JSON-LD for what a page without the summary (about one
+    in seven) still has: title, dates, place and, as "ld:..." keys, the category.
+    "_documents" is the attached files' names, one a line."""
     tree = HTMLParser(page)
     out: dict[str, str] = {}
     for box, lbl, val in ((".ai-sum-row", ".ai-sum-lbl", ".ai-sum-val"),
-                          (".ks-cell", ".ks-lbl", ".ks-val")):
+                          (".ks-cell", ".ks-lbl", ".ks-val"),
+                          (".sg-cell", ".sg-lbl", ".sg-val")):
         for node in tree.css(box):
             k, v = node.css_first(lbl), node.css_first(val)
             if k and v:
@@ -104,6 +109,11 @@ def notice_fields(page: str) -> dict[str, str]:
         if value and isinstance(value, str):
             # The site HTML-escapes inside its JSON ("Bodies &amp; Commissions").
             out.setdefault(label, " ".join(html.unescape(value).split()))
+    for prop in ld.get("additionalProperty") or []:
+        if isinstance(prop, dict) and isinstance(prop.get("value"), str) and prop.get("name"):
+            out.setdefault("ld:" + prop["name"], " ".join(html.unescape(prop["value"]).split()))
+    out["_documents"] = "\n".join(
+        n.text(strip=True) for n in tree.css(".docs-list .doc-meta h4") if n.text(strip=True))
     return out
 
 
@@ -114,6 +124,15 @@ def notice_row(tid: str, path: str, f: dict[str, str]) -> dict | None:
     if not ref.startswith("GEM/") and f.get("Tender Type", "").lower() != "gem":
         return None
     emd = rupees(f.get("EMD"))
+    fee = rupees(f.get("Tender Fee") or f.get("Document Fee"))
+    qty = f.get("Quantity", "").replace(",", "")
+    # "Tender" says nothing; the JSON-LD then says which kind ("Open Tender").
+    bidding = f.get("Bidding Type", "")
+    if bidding.lower() == "tender":
+        bidding = f.get("ld:Tender Type", "")
+    # "01 Jan 0001" is the page's way of saying it does not know.
+    opening = f.get("Open Date", "")
+    opening = opening if iso(opening, *_DATES) and not opening.endswith("0001") else ""
     return {
         "id": tid, "url": path, "title": f.get("Work Description"),
         "organization": f.get("Authority Name"), "reference_no": ref,
@@ -124,6 +143,15 @@ def notice_row(tid: str, path: str, f: dict[str, str]) -> dict | None:
         "deadline": iso(f.get("Submission Date", ""), *_DATES),
         # A number, as enrich.py stores it; JSON has no Decimal.
         "emd_amount": (int(emd) if emd == int(emd) else float(emd)) if emd else None,
+        # The keys the tender page already shows for GeM's own bids (facts.py).
+        "quantity": qty if qty.isdigit() else None,
+        "bid_type": bidding or None,
+        "bid_opening": opening or None,
+        "emd_exemption": f.get("EMD Exemption") or None,
+        "doc_fee": (int(fee) if fee == int(fee) else float(fee)) if fee else None,
+        "category": f.get("ld:Tender Category") or None,
+        "documents": [d for d in f.get("_documents", "").split("\n") if d],
+        "v": FIELDS,
     }
 
 
@@ -165,11 +193,13 @@ class TenderDetailConnector(BaseConnector):
                 yield links
 
     def _held(self, ids) -> set[str]:
-        """Which of these ids we already store: one small query per listing page."""
+        """Which of these ids we already store, with every detail this version saves:
+        one small query per search page."""
         with self.session_factory() as db:
             return set(db.scalars(
                 select(Tender.external_ref).join(Source, Source.id == Tender.source_id)
-                .where(Source.name == self.source_name, Tender.external_ref.in_(ids))))
+                .where(Source.name == self.source_name, Tender.external_ref.in_(ids),
+                       Tender.raw_payload["v"].as_integer() == FIELDS)))
 
     def fetch_batch(self, since: datetime | None) -> Iterator[dict | None]:
         """`since` is ignored: every open bid is searched for, soonest closing first.
@@ -221,6 +251,7 @@ class TenderDetailConnector(BaseConnector):
     def normalize(self, raw: dict) -> TenderRecord:
         return TenderRecord(
             external_ref=raw["id"], title=raw["title"], organization=raw.get("organization"),
+            category=raw.get("category"),
             estimated_value=rupees(raw.get("value")),
             published_date=date.fromisoformat(raw["published"]) if raw.get("published") else None,
             deadline=date.fromisoformat(raw["deadline"]) if raw.get("deadline") else None,
