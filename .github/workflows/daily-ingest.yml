@@ -38,7 +38,9 @@ jobs:
   ingest:
     runs-on: ubuntu-latest
     # Bounded so a wedged step cannot burn a whole runner day.
-    timeout-minutes: 90
+    # Tender Detail reads a day of new GeM bids (~3,000) and ~1,200 search pages,
+    # about an hour on its own (Dec 2026).
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
