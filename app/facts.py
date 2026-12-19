@@ -98,6 +98,10 @@ def tender_facts(t: Tender, today: date | None = None) -> list[tuple[str, str, b
         ("EMD (bid security)", money(raw.get("emd_amount")) if raw.get("emd_amount") else "",
          True),
         ("Quantity", f"{int(qty):,}" if qty.isdigit() and int(qty) > 1 else "", True),
+        ("Category", t.category or "", False),
+        ("EMD exemption", clean(raw.get("emd_exemption")), False),
+        ("Document fee", money(raw.get("doc_fee")) if raw.get("doc_fee") else "", True),
+        ("Attached documents", ", ".join(str(d) for d in raw.get("documents") or []), True),
         ("Contract period", clean(raw.get("contract_period")), False),
         # Read off the bid document alongside the EMD. Sampling found the EMD and
         # the estimated value absent from most GeM documents, so on many tenders
@@ -128,6 +132,7 @@ _NOT_IN_PREVIEW = {
     # the opening time or the two relaxation flags, and five more cells per row
     # buries the ones that decide whether to click.
     "Bids opened at", "MSE turnover relaxation", "Startup turnover relaxation",
+    "Category", "EMD exemption", "Document fee", "Attached documents",
 }
 
 
