@@ -1,6 +1,7 @@
 """Tender Detail: search by closing date -> notice pages -> stored rows, linked to our own GeM rows, and
 no link back to the site."""
 import json
+import re
 from datetime import timedelta
 from urllib.parse import parse_qs
 
@@ -108,7 +109,7 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         own = Tender(source_id=gem.id, external_ref="GEM/2026/B/1000001", title="Chairs",
                      source_url="g")
         db.add(own); db.commit()
-        own_id = own.id
+        own_id, gem_id = own.id, gem.id
 
     requested = []
     conn = TenderDetailConnector(session_factory=session_factory, client=site(requested))
@@ -146,12 +147,21 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         # The JSON API too: one row, the list, and the list's newest-first sort.
         api = [client.get(f"/tenders/{tid}").text,
                client.get("/tenders", params={"sort": "first_seen_at"}).text]
+        # Every public page that names portals: the partner's name is on none of them.
+        public = [html, *api, client.get("/sources").text, client.get("/browse").text,
+                  client.get("/").text]
+        as_gem = client.get("/tenders", params={"source_id": gem_id}).json()["items"]
     finally:
         app.dependency_overrides.clear()
     assert "Digital VHF transceiver" in html and "tenderdetail.com" not in html
     assert "View on portal" not in html
     assert "Digital VHF transceiver" in api[0] and "Digital VHF transceiver" in api[1]
     assert not any("tenderdetail" in a.lower() or "TenderNotice" in a for a in api)
+    # The name, never the plain words "tender details" the site uses of its own pages.
+    assert not any(re.search(r"(?i)tenderdetail|tender detail(?!s)", p) for p in public)
+    # It shows as GeM, under the GeM bid number, and the GeM filter includes it.
+    assert facts["Source"] == "GeM" and facts["Tender ID"] == "GEM/2026/B/8238616"
+    assert "GEM/2026/B/8238616" in [r["external_ref"] for r in as_gem]
 
     # A second run reads the search and only the one notice that is not a GeM bid.
     requested.clear()

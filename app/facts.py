@@ -44,6 +44,24 @@ def sources(db) -> dict:
                                            Source.base_url))})
 
 
+# What visitors see in place of a source's own name. The partner's bids are GeM bids,
+# and its contract keeps its name off our site: it shows as the portal they came from.
+SHOWN_AS = {"Tender Detail": "GeM"}
+
+
+def shown_name(name: str) -> str:
+    return SHOWN_AS.get(name, name)
+
+
+def shown_ref(t: Tender) -> str:
+    """The tender number a visitor sees. A partner row's own key is the partner's
+    internal number, so the GeM bid number stands in for it."""
+    raw = t.raw_payload if isinstance(t.raw_payload, dict) else {}
+    if source_name(t) in SHOWN_AS:
+        return clean(raw.get("reference_no"))
+    return t.external_ref or ""
+
+
 def source_name(t: Tender) -> str:
     # Not db.get(Source) per row: the identity map holds weak references, so each
     # Source was dropped once its name was read, and 50 rows meant 50 round trips
@@ -71,7 +89,7 @@ def tender_facts(t: Tender, today: date | None = None) -> list[tuple[str, str, b
     # GePNIC prints the buyer as "Org||Department||Office"; one part is just the buyer.
     chain = [p.strip() for p in clean(raw.get("organisation_chain")).split("||") if p.strip()]
     return [
-        ("Tender ID", t.external_ref or "", True),
+        ("Tender ID", shown_ref(t), True),
         ("Buyer's reference", clean(raw.get("reference_no")), True),
         ("Buyer", t.organization or "unnamed buyer", False),
         ("Department", t.department or "", False),
@@ -113,7 +131,7 @@ def tender_facts(t: Tender, today: date | None = None) -> list[tuple[str, str, b
         ("Startup turnover relaxation", clean(raw.get("startup_relaxation")), False),
         ("Buying office", clean(raw.get("office")), False),
         ("Ministry", clean(raw.get("ministry")), False),
-        ("Source", source_name(t) or "unknown", False),
+        ("Source", shown_name(source_name(t)) or "unknown", False),
         ("Listing position", clean(raw.get("serial")).rstrip("."), True),
         ("First collected",
          t.first_seen_at.strftime("%d %b %Y") if t.first_seen_at else "", True),
