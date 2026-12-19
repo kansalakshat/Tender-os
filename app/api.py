@@ -37,10 +37,10 @@ from .auth import (
     set_session_cookie,
     user_from_google,
 )
-from .connectors import REGISTRY, TenderDetailConnector
+from .connectors import REGISTRY
 from .db import SessionLocal, get_db
 from .districts import DISTRICTS
-from .facts import sources
+from .facts import SHOWN_AS, shown_name, sources
 from .names import merge
 from .geo import PORTAL_STATE, city_clause, fill_states, sector_clause, state_clause
 from .matching import (ALL_DISTRICTS, SECTOR_LABELS, STATES, find_matches, save_snapshot,
@@ -252,8 +252,10 @@ def health() -> dict:
 
 @app.get("/sources", response_model=list[SourceOut])
 def list_sources(db: Session = Depends(get_db)):
-    """Sources with their compliance metadata -- transparency for our own users."""
-    return list(db.execute(select(Source).order_by(Source.name)).scalars())
+    """Sources with their compliance metadata -- transparency for our own users.
+    A partner shown under another portal's name (facts.SHOWN_AS) is left out."""
+    return list(db.execute(select(Source).where(Source.name.not_in(SHOWN_AS))
+                           .order_by(Source.name)).scalars())
 
 
 def _contains(text: str) -> str:
@@ -309,7 +311,11 @@ def listing_filters(
     if organization:
         filters.append(Tender.organization.ilike(_contains(organization), escape="\\"))
     if source_id is not None:
-        filters.append(Tender.source_id == source_id)
+        # A portal's own rows and any partner's shown under its name (facts.SHOWN_AS).
+        chosen = sources(db).get(source_id)
+        ids = [i for i, s in sources(db).items()
+               if chosen is not None and shown_name(s.name) == chosen.name] or [source_id]
+        filters.append(Tender.source_id.in_(ids))
     if private:
         # The private tenders are the rows of one source; until the first one
         # goes live that source does not exist, and the answer is no rows.
@@ -441,7 +447,8 @@ def export_tenders(
         return JSONResponse({"detail": "Ten downloads an hour at most. Try again later."},
                             status_code=429, headers={"Retry-After": "3600"})
     rows = db.execute(
-        select(Tender.id, Tender.external_ref, Tender.title, Tender.organization,
+        select(Tender.id, Tender.external_ref, Tender.raw_payload["reference_no"].as_string()
+               .label("reference_no"), Tender.title, Tender.organization,
                Tender.department, Tender.estimated_value, Tender.published_date,
                Tender.deadline, Tender.source_id, Tender.source_url)
         .where(*filters).order_by(_order(sort), Tender.id).limit(EXPORT_ROWS)
@@ -454,10 +461,12 @@ def export_tenders(
                   "Published", "Closing date", "Portal", "Tenderleo page", "Portal page"])
     for r in rows:
         out.writerow([_cell(v) for v in (
-            r.external_ref, r.title, r.organization, r.department, r.estimated_value,
-            r.published_date, r.deadline, names.get(r.source_id), f"{base}/t/{r.id}",
-            # Tender Detail's owner lets us show its tenders, not link to them.
-            "" if names.get(r.source_id) == TenderDetailConnector.source_name else r.source_url)])
+            r.reference_no if names.get(r.source_id) in SHOWN_AS else r.external_ref,
+            r.title, r.organization, r.department, r.estimated_value,
+            r.published_date, r.deadline, shown_name(names.get(r.source_id) or ""),
+            f"{base}/t/{r.id}",
+            # The partner lets us show its tenders, never link to its site.
+            "" if names.get(r.source_id) in SHOWN_AS else r.source_url)])
     # The byte-order mark tells Excel the file is UTF-8 (the rupee sign, Hindi).
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition":

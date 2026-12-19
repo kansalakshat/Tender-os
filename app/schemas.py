@@ -150,11 +150,11 @@ class TenderOut(BaseModel):
         data = {name: getattr(obj, name) for name in cls.model_fields if hasattr(obj, name)}
         # Tender Detail's owner lets us show its tenders, never send anyone to his
         # site: no address of it leaves the server (web.py and the CSV do the same).
-        from .connectors.tenderdetail import TenderDetailConnector
-        from .facts import source_name
+        from .facts import SHOWN_AS, shown_ref, source_name
 
-        if source_name(obj) == TenderDetailConnector.source_name:
+        if source_name(obj) in SHOWN_AS:
             data["source_url"] = ""
+            data["external_ref"] = shown_ref(obj)
             if isinstance(data.get("raw_payload"), dict):
                 data["raw_payload"] = {k: v for k, v in data["raw_payload"].items() if k != "url"}
         data["facts"] = preview_facts(obj)

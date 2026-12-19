@@ -34,14 +34,15 @@ from markupsafe import Markup, escape
 from sqlalchemy import case, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
-from .connectors import REGISTRY, TenderDetailConnector
+from .connectors import REGISTRY
 from . import admin as admin_data
 from . import activity, adminjobs, cppp_relay, oauth, security
 from .auth import current_user
 from .db import get_db, shared
 from .districts import DISTRICTS
 from .eligibility import REGISTRATIONS, badges, checklist, needs_check, verdict, verdict_label
-from .facts import links as tender_links, money, preview_facts, source_name, sources, tender_facts
+from .facts import (SHOWN_AS, links as tender_links, money, preview_facts, shown_name,
+                    source_name, sources, tender_facts)
 from .geo import PORTAL_STATE, place_of, state_clause, tender_states
 from .names import merge as merge_buyers, name_key
 from .names import spellings as buyer_spellings
@@ -521,7 +522,7 @@ def _welcome_signed_in(db: Session, user: User, company: Company, tab: str = "fi
         where = place_of(t)
         emd = _emd_of(t)
         matches.append({
-            "t": t, "score": score_of.get(i, 0), "portal": source_name(t),
+            "t": t, "score": score_of.get(i, 0), "portal": shown_name(source_name(t)),
             "place": where[0] or "", "new": t.published_date == today,
             "chips": _chips(t, company),
             "emd": emd, "emd_exempt": emd is not None and bool(regs & {"mse", "startup"}),
@@ -1209,8 +1210,8 @@ CPPP_SEARCH = "https://eprocure.gov.in/cppp/#/activeTenders"
 
 def _portal_url(src: Source | None) -> str | None:
     """Where "View on portal" goes. GeM's bare address did not reliably open.
-    None for Tender Detail: its owner lets us show its tenders, not send visitors there."""
-    if src and src.name == TenderDetailConnector.source_name:
+    None for a partner (facts.SHOWN_AS): it lets us show its tenders, not send visitors there."""
+    if src and src.name in SHOWN_AS:
         return None
     if not src or src.name == "CPPP":
         return CPPP_SEARCH
@@ -1392,7 +1393,7 @@ def tender_detail(
         document_locked=bool(found) and user is None,
         login_url="/login?" + urlencode({"next": f"/t/{t.id}"}),
         ref=_cppp_id(raw, t.external_ref) or "not recorded",
-        source_name=src.name if src else "the source portal",
+        source_name=shown_name(src.name) if src else "the source portal",
         licence=src.license if src else "see /sources",
         search_url=_portal_url(src),
         cppp_box=bool(src and src.name == "CPPP" and _cppp_can_open(t, raw)),
@@ -1509,7 +1510,10 @@ def browse(db: Session = Depends(get_db)) -> str:
 
 
 def _browse_page(db: Session) -> str:
-    rows = db.execute(select(Source.id, Source.name).order_by(Source.name)).all()
+    # A partner shown under another portal's name (facts.SHOWN_AS) is not offered on
+    # its own: choosing that portal includes it (api.listing_filters).
+    rows = db.execute(select(Source.id, Source.name).where(Source.name.not_in(SHOWN_AS))
+                      .order_by(Source.name)).all()
     # The "Private tenders only" box: which source holds them, for the tag the
     # script puts on each private row, and how many are open now, for its count.
     pvt = next((sid for sid, name in rows if name == PRIVATE_SOURCE), None)
