@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
@@ -111,6 +112,9 @@ class BaseConnector(ABC):
         assert_not_blocked(self.base_url)
         self.session_factory = session_factory
         self._last_request = 0.0
+        # One pace for every thread a connector fetches with (Tender Detail reads
+        # several notice pages at once): request starts stay rate_limit apart.
+        self._pace = threading.Lock()
         # Why the last robots check said no. "Unreachable" and "disallowed" are very
         # different operational problems and must not be reported as the same thing.
         self.robots_reason: str | None = None
@@ -143,10 +147,11 @@ class BaseConnector(ABC):
         delay = self.rate_limit_seconds
         last_exc: Exception | None = None
         for attempt in range(self.max_retries):
-            wait = self._last_request + self.rate_limit_seconds - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            self._last_request = time.monotonic()
+            with self._pace:
+                wait = self._last_request + self.rate_limit_seconds - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                self._last_request = time.monotonic()
             try:
                 resp = self._client.request(method, url, **kwargs)
             except BlockedSourceError:
