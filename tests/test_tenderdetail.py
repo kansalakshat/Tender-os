@@ -141,11 +141,17 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
     from app.api import app, get_db
     app.dependency_overrides[get_db] = lambda: session_factory()
     try:
-        html = TestClient(app).get(f"/t/{tid}").text
+        client = TestClient(app)
+        html = client.get(f"/t/{tid}").text
+        # The JSON API too: one row, the list, and the list's newest-first sort.
+        api = [client.get(f"/tenders/{tid}").text,
+               client.get("/tenders", params={"sort": "first_seen_at"}).text]
     finally:
         app.dependency_overrides.clear()
     assert "Digital VHF transceiver" in html and "tenderdetail.com" not in html
     assert "View on portal" not in html
+    assert "Digital VHF transceiver" in api[0] and "Digital VHF transceiver" in api[1]
+    assert not any("tenderdetail" in a.lower() or "TenderNotice" in a for a in api)
 
     # A second run reads the search and only the one notice that is not a GeM bid.
     requested.clear()

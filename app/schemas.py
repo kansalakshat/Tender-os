@@ -148,6 +148,15 @@ class TenderOut(BaseModel):
         if not isinstance(obj, Tender):
             return obj
         data = {name: getattr(obj, name) for name in cls.model_fields if hasattr(obj, name)}
+        # Tender Detail's owner lets us show its tenders, never send anyone to his
+        # site: no address of it leaves the server (web.py and the CSV do the same).
+        from .connectors.tenderdetail import TenderDetailConnector
+        from .facts import source_name
+
+        if source_name(obj) == TenderDetailConnector.source_name:
+            data["source_url"] = ""
+            if isinstance(data.get("raw_payload"), dict):
+                data["raw_payload"] = {k: v for k, v in data["raw_payload"].items() if k != "url"}
         data["facts"] = preview_facts(obj)
         data["links"] = links(obj)
         from .geo import place_of
