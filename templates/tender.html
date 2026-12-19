@@ -60,7 +60,7 @@
   {%- elif document_locked %}<a class=hbtn href="{{ login_url }}">{{ icon('lock-simple') }}Sign in to download</a>{% endif %}
   {%- if private is not none %}<a class="hbtn ghost" href="#privateBid" data-tab-jump=documents>{{ icon('arrow-right') }}How to bid</a>
   {%- elif cppp_box %}<a class="hbtn ghost" href="#cpppBox" data-tab-jump=documents>{{ icon('arrow-up-right') }}View on portal</a>
-  {%- else %}<a class="hbtn ghost" href="{{ search_url }}" target=_blank rel="noopener noreferrer">{{ icon('arrow-up-right') }}View on portal</a>{% endif %}
+  {%- elif search_url %}<a class="hbtn ghost" href="{{ search_url }}" target=_blank rel="noopener noreferrer">{{ icon('arrow-up-right') }}View on portal</a>{% endif %}
   <a class="hbtn ghost wa" href="{{ share_url }}" target=_blank rel="noopener noreferrer">{{ icon('share') }}Share on WhatsApp</a>
   <button class="hbtn ghost" type=button data-action=copy data-copy="{{ page_url }}">Copy link</button>
   <button id=savebtn class="heart{{ ' on' if saved else '' }}" type=button
@@ -262,7 +262,7 @@
     href="{{ search_url }}">open CPPP</a> and search for tender ID
     <span class=mono>{{ ref }}</span>. Licence: {{ licence }}.</p>
 </div>
-{%- else %}
+{%- elif search_url %}
 <div class=sourcebox>
  <h2>Find this notice on the source portal</h2>
  <p>{{ source_name }} does not allow other sites to link straight to a tender

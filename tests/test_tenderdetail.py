@@ -1,0 +1,108 @@
+"""Tender Detail: GeM list -> notice pages -> stored rows, linked to our own GeM rows, and
+no link back to the site."""
+import httpx
+from fastapi.testclient import TestClient
+
+from app.connectors.tenderdetail import LISTING, TenderDetailConnector, rupees
+from app.models import Source, Tender
+
+BASE = "https://www.tenderdetail.com"
+
+
+def card(tid):
+    return f'<a class="tc-title" href="/Indian-Tenders/TenderNotice/{tid}/ab12cd">x</a>'
+
+
+def notice(rows, kind="Gem"):
+    cells = "".join(f'<div class="ai-sum-row"><span class="ai-sum-lbl">{k}</span>'
+                    f'<span class="ai-sum-val">{v}</span></div>' for k, v in rows.items())
+    return (f'{cells}<div class="ks-cell"><div class="ks-lbl">Tender Type</div>'
+            f'<div class="ks-val green"> <span>{kind}</span> </div></div>')
+
+
+VHF = {"Authority Name": "Indian Air Force", "Work Description": "Digital VHF transceiver",
+       "Tender No": "GEM/2026/B/8238616", "City": "Dibrugarh", "State": "Assam",
+       "Publish Date": "18 Dec 2026", "Submission Date": "21 Dec 2099",
+       "Tender Value": "8.44 Lakhs", "EMD": "21123"}
+HELD = {**VHF, "Tender No": "GEM/2026/B/1000001", "Work Description": "Office chairs"}
+KERALA = {**VHF, "Tender No": "TN-6/2026-27/22", "Work Description": "School repairs"}
+# About one notice in seven has no summary rows; its JSON-LD and key figures remain.
+BARE = ('<script type="application/ld+json">{"@type": "Dataset", "name": "Solar plant &amp; road",'
+        ' "datePublished": "Dec 19, 2026", "expires": "Dec 28, 2099", "spatialCoverage":'
+        ' {"address": {"addressLocality": "kanpur nagar", "addressRegion": "Uttar Pradesh"}}}'
+        '</script><div class="ks-cell"><div class="ks-lbl">Tender Value</div>'
+        '<div class="ks-val">8.45 Lakhs</div></div><div class="ks-cell">'
+        '<div class="ks-lbl">Tender Type</div><div class="ks-val"><span>Gem</span></div></div>')
+
+
+def site(requested):
+    n = "/Indian-Tenders/TenderNotice/"
+    pages = {"/robots.txt": "User-agent: *\nAllow: /",
+             LISTING: card(1) + card(2) + card(3) + card(1),
+             LISTING + "/2": card(3) + card(4) + card(5),     # 3 again: the listing shifted
+             LISTING + "/3": "<p>no tenders</p>",
+             n + "1/ab12cd": notice(VHF), n + "2/ab12cd": notice(KERALA, "Online"),
+             n + "4/ab12cd": notice(HELD), n + "5/ab12cd": BARE}
+
+    def handle(req):
+        requested.append(req.url.path)
+        body = pages.get(req.url.path)
+        return httpx.Response(200 if body else 404, text=body or "")
+    return httpx.Client(transport=httpx.MockTransport(handle))
+
+
+def test_rupees():
+    assert rupees("8.44 Lakhs") == 844000 and rupees("1.2 Crore") == 12000000
+    assert rupees("45,000") == 45000
+    assert rupees("Ref. Documents") is None and rupees("0.0") is None and rupees("") is None
+
+
+def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monkeypatch):
+    # Rows written one at a time, so a page boundary falls mid-transaction.
+    monkeypatch.setattr("app.connectors.base.UPSERT_BATCH", 1)
+    with session_factory() as db:
+        td = Source(name="Tender Detail", base_url=BASE, license="owner-permission")
+        gem = Source(name="GeM", base_url="https://bidplus.gem.gov.in", license="p")
+        db.add_all([td, gem]); db.flush()
+        db.add(Tender(source_id=td.id, external_ref="3", title="Old", source_url="u"))
+        own = Tender(source_id=gem.id, external_ref="GEM/2026/B/1000001", title="Chairs",
+                     source_url="g")
+        db.add(own); db.commit()
+        own_id = own.id
+
+    requested = []
+    conn = TenderDetailConnector(session_factory=session_factory, client=site(requested))
+    conn.rate_limit_seconds = 0
+    summary = conn.run()
+    assert summary.status == "ok", summary.message
+    assert summary.new == 3                                  # 1, 4 and 5
+
+    notices = sorted(p for p in requested if "TenderNotice" in p)
+    assert notices == [f"/Indian-Tenders/TenderNotice/{i}/ab12cd" for i in (1, 2, 4, 5)]
+
+    with session_factory() as db:
+        t = db.query(Tender).filter_by(external_ref="1").one()
+        assert t.organization == "Indian Air Force" and t.duplicate_of is None
+        assert t.estimated_value == 844000 and str(t.deadline) == "2099-12-21"
+        assert t.raw_payload["reference_no"] == "GEM/2026/B/8238616"
+        assert t.raw_payload["emd_amount"] == 21123 and "|Assam|" in t.states
+        assert db.query(Tender).filter_by(external_ref="2").count() == 0   # not GeM
+        assert db.query(Tender).filter_by(external_ref="4").one().duplicate_of == own_id
+        bare = db.query(Tender).filter_by(external_ref="5").one()
+        assert bare.title == "Solar plant & road" and bare.duplicate_of is None
+        assert bare.estimated_value == 845000 and "|Uttar Pradesh|" in bare.states
+        tid = t.id
+
+    from app.api import app, get_db
+    app.dependency_overrides[get_db] = lambda: session_factory()
+    try:
+        html = TestClient(app).get(f"/t/{tid}").text
+    finally:
+        app.dependency_overrides.clear()
+    assert "Digital VHF transceiver" in html and "tenderdetail.com" not in html
+    assert "View on portal" not in html
+
+    # A second run reads the listing and only the one notice that is not a GeM bid.
+    requested.clear()
+    conn.run()
+    assert [p for p in requested if "TenderNotice" in p] == ["/Indian-Tenders/TenderNotice/2/ab12cd"]

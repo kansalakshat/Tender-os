@@ -37,7 +37,7 @@ from .auth import (
     set_session_cookie,
     user_from_google,
 )
-from .connectors import REGISTRY
+from .connectors import REGISTRY, TenderDetailConnector
 from .db import SessionLocal, get_db
 from .districts import DISTRICTS
 from .facts import sources
@@ -444,7 +444,8 @@ def export_tenders(
         out.writerow([_cell(v) for v in (
             r.external_ref, r.title, r.organization, r.department, r.estimated_value,
             r.published_date, r.deadline, names.get(r.source_id), f"{base}/t/{r.id}",
-            r.source_url)])
+            # Tender Detail's owner lets us show its tenders, not link to them.
+            "" if names.get(r.source_id) == TenderDetailConnector.source_name else r.source_url)])
     # The byte-order mark tells Excel the file is UTF-8 (the rupee sign, Hindi).
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition":
