@@ -1048,6 +1048,7 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .b2sort{display:flex;align-items:center;gap:.4rem;white-space:nowrap;font-size:.85rem;font-weight:600;color:var(--hnavy)}
 .b2sort select{min-height:2.1rem;padding:.2rem 1.8rem .2rem .6rem;border:1px solid var(--hline);border-radius:10px;font-size:.85rem;background-color:var(--panel)}
 .b2bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:0 0 .75rem}
+.b2act{display:flex;gap:.5rem;flex-wrap:wrap}
 .b2count{margin:0;color:var(--muted);font-size:.95rem}
 .b2count b{color:var(--hnavy)}
 #ftoggle{display:none}

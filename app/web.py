@@ -34,7 +34,7 @@ from markupsafe import Markup, escape
 from sqlalchemy import case, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
-from .connectors import REGISTRY
+from .connectors import REGISTRY, TenderDetailConnector
 from . import admin as admin_data
 from . import activity, adminjobs, cppp_relay, oauth, security
 from .auth import current_user
@@ -1207,8 +1207,11 @@ def results(
 CPPP_SEARCH = "https://eprocure.gov.in/cppp/#/activeTenders"
 
 
-def _portal_url(src: Source | None) -> str:
-    """Where "View on portal" goes. GeM's bare address did not reliably open."""
+def _portal_url(src: Source | None) -> str | None:
+    """Where "View on portal" goes. GeM's bare address did not reliably open.
+    None for Tender Detail: its owner lets us show its tenders, not send visitors there."""
+    if src and src.name == TenderDetailConnector.source_name:
+        return None
     if not src or src.name == "CPPP":
         return CPPP_SEARCH
     return src.base_url + "/all-bids" if src.name == "GeM" else src.base_url
@@ -1780,7 +1783,7 @@ def participate_stop(tender_id: int, db: Session = Depends(get_db),
 # `closing` (a "Closing" button) is kept and turned back into a deadline on
 # reopen; the deadline_to it produced is not, since that date goes stale.
 SEARCH_KEYS = ("q", "organization", "source_id", "state", "city", "sector", "sort",
-               "include_closed", "closing", "private")
+               "include_closed", "closing", "private", "min_value", "max_value")
 MAX_SEARCHES = 50
 
 

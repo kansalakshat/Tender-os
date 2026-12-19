@@ -4,6 +4,7 @@ from .data_gov_in import DataGovInConnector
 from .gem import GeMConnector
 from .gepnic import STATE_INSTANCES, GePNICConnector
 from .otherlists import OTHER_LISTS
+from .tenderdetail import TenderDetailConnector
 
 # Built from gepnic.STATE_INSTANCES so a new verified state is one table row, not
 # an edit in three files.
@@ -18,6 +19,7 @@ REGISTRY: dict[str, type[BaseConnector]] = {
     GeMConnector.source_name: GeMConnector,
     **_GEPNIC,
     **{c.source_name: c for c in OTHER_LISTS},
+    TenderDetailConnector.source_name: TenderDetailConnector,
 }
 
 # Re-exported so `from app.connectors import MPTendersConnector` keeps working.
@@ -30,6 +32,7 @@ __all__ = [
     "GeMConnector",
     "GePNICConnector",
     "STATE_INSTANCES",
+    "TenderDetailConnector",
     "REGISTRY",
     *STATE_INSTANCES,
 ]

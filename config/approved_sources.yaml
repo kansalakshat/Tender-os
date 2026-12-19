@@ -481,6 +481,14 @@ sources:
     paths: ["/IredaWebPortal/tenders"]
     notes: "Tender list. Copyright policy: reproduction permitted without specific permission, source acknowledged."
 
+  - domain: www.tenderdetail.com
+    name: Tender Detail
+    license: owner-permission
+    robots_verified_on: 2026-12-19
+    verified_by: operator-authorised; written permission from the site's owner, December 2026
+    paths: ["/e-procurement-tender-list/gem-tender", "/Indian-Tenders/TenderNotice/"]
+    notes: "Private aggregator; GeM bids only for now. The owner allows us to store its data and show it on our site only; visitors are not linked to it. robots.txt allows all crawlers. Its own terms claim copyright, so the permission rests on the owner's written agreement."
+
 # Checked and NOT added -- do not re-add without a fresh check:
 #   www.aiims.edu            hyperlinking policy: prior permission before linking to it
 #   esic.gov.in              copyright policy: no reproduction "without due permission"

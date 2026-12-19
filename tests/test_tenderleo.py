@@ -208,3 +208,8 @@ def test_clean_query_keeps_the_closing_button_but_not_its_date():
     """A saved "Next 7 days" search reopens as "Next 7 days", recomputed from
     that day; the stored deadline_to would have meant a fixed, stale date."""
     assert clean_query("state=Goa&closing=7&deadline_to=2026-11-21") == "state=Goa&closing=7"
+
+
+def test_clean_query_keeps_the_amount_range():
+    assert clean_query("min_value=1000000&max_value=10000000&q=road") == \
+        "q=road&min_value=1000000&max_value=10000000"

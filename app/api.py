@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import csv
 import hmac
+import io
 import logging
 import os
 import re
@@ -35,7 +37,7 @@ from .auth import (
     set_session_cookie,
     user_from_google,
 )
-from .connectors import REGISTRY
+from .connectors import REGISTRY, TenderDetailConnector
 from .db import SessionLocal, get_db
 from .districts import DISTRICTS
 from .facts import sources
@@ -259,10 +261,9 @@ def _contains(text: str) -> str:
     return "%" + re.sub(r"([\\%_])", r"\\\1", text) + "%"
 
 
-@app.get("/tenders", response_model=Page)
-def list_tenders(
+def listing_filters(
     db: Session = Depends(get_db),
-    q: str | None = Query(None, description="Substring match on title"),
+    q: str | None = Query(None, description="Substring match on title or tender number"),
     category: str | None = None,
     status: str | None = None,
     department: str | None = None,
@@ -289,13 +290,16 @@ def list_tenders(
     private: bool = Query(
         False, description="Only private tenders: posted on Tenderleo by verified companies"
     ),
-    limit: int = Query(50, ge=1, le=100),
-    offset: int = Query(0, ge=0, le=1_000_000),
-    sort: str = Query("deadline", pattern="^(deadline|published_date|first_seen_at)$"),
-):
+) -> list:
+    """The WHERE clauses GET /tenders and GET /tenders.csv share, so the export
+    is always exactly the list on screen."""
     filters = []
     if q:
-        filters.append(Tender.title.ilike(_contains(q), escape="\\"))
+        # The tender number as well as the title: people paste the number off
+        # a notice to find it. Both columns have a trigram index (0005, 0023).
+        like = _contains(q)
+        filters.append(or_(Tender.title.ilike(like, escape="\\"),
+                           Tender.external_ref.ilike(like, escape="\\")))
     if category:
         filters.append(Tender.category == category)
     if status:
@@ -359,12 +363,29 @@ def list_tenders(
         filters.append(
             or_(Tender.deadline.is_(None), Tender.deadline >= today_ist())
         )
+    return filters
 
-    order = {
+
+SORTS = "^(deadline|published_date|first_seen_at)$"
+
+
+def _order(sort: str):
+    return {
         "deadline": Tender.deadline.asc(),
         "published_date": Tender.published_date.desc().nulls_last(),
         "first_seen_at": Tender.first_seen_at.desc(),
     }[sort]
+
+
+@app.get("/tenders", response_model=Page)
+def list_tenders(
+    db: Session = Depends(get_db),
+    filters: list = Depends(listing_filters),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=1_000_000),
+    sort: str = Query("deadline", pattern=SORTS),
+):
+    order = _order(sort)
     # The total rides along on every row: one round trip instead of two. As an
     # uncorrelated subquery, which Postgres counts once; a window count() over()
     # made it build every matching row before LIMIT could stop it (798 ms
@@ -389,6 +410,58 @@ def list_tenders(
         offset=offset,
         items=[TenderOut.model_validate(r) for r, _n in rows],
     )
+
+
+EXPORT_ROWS = 1000          # one spreadsheet; ~400 KB of Neon transfer at most
+EXPORTS_PER_HOUR = 10
+
+
+def _cell(value) -> str:
+    """One CSV cell. Text that starts like a formula is prefixed with a quote,
+    so a title such as "=HYPERLINK(...)" stays text when opened in Excel."""
+    s = "" if value is None else str(value)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
+@app.get("/tenders.csv")
+def export_tenders(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(current_user),
+    filters: list = Depends(listing_filters),
+    sort: str = Query("deadline", pattern=SORTS),
+):
+    """The list on /browse as a spreadsheet: the same filters as GET /tenders,
+    first EXPORT_ROWS rows, only the columns written out. Signed-in only, and
+    a few an hour, because every export is read out of Neon's monthly budget."""
+    if user is None:
+        back = "/browse" + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse("/login?" + urlencode({"next": back}), status_code=303)
+    if security.over_read_budget(f"csv:{user.id}", EXPORTS_PER_HOUR, 3600):
+        return JSONResponse({"detail": "Ten downloads an hour at most. Try again later."},
+                            status_code=429, headers={"Retry-After": "3600"})
+    rows = db.execute(
+        select(Tender.id, Tender.external_ref, Tender.title, Tender.organization,
+               Tender.department, Tender.estimated_value, Tender.published_date,
+               Tender.deadline, Tender.source_id, Tender.source_url)
+        .where(*filters).order_by(_order(sort), Tender.id).limit(EXPORT_ROWS)
+    ).all()
+    names = {sid: s.name for sid, s in sources(db).items()}
+    base = mailer.public_base_url()
+    buf = io.StringIO()
+    out = csv.writer(buf)
+    out.writerow(["Tender number", "Title", "Buyer", "Department", "Value (INR)",
+                  "Published", "Closing date", "Portal", "Tenderleo page", "Portal page"])
+    for r in rows:
+        out.writerow([_cell(v) for v in (
+            r.external_ref, r.title, r.organization, r.department, r.estimated_value,
+            r.published_date, r.deadline, names.get(r.source_id), f"{base}/t/{r.id}",
+            # Tender Detail's owner lets us show its tenders, not link to them.
+            "" if names.get(r.source_id) == TenderDetailConnector.source_name else r.source_url)])
+    # The byte-order mark tells Excel the file is UTF-8 (the rupee sign, Hindi).
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition":
+                             f'attachment; filename="tenderleo-{today_ist()}.csv"'})
 
 
 @app.get("/tenders/{tender_id}", response_model=TenderDetailOut)
