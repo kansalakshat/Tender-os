@@ -148,7 +148,7 @@ class TenderOut(BaseModel):
         if not isinstance(obj, Tender):
             return obj
         data = {name: getattr(obj, name) for name in cls.model_fields if hasattr(obj, name)}
-        # Tender Detail's owner lets us show its tenders, never send anyone to his
+        # The partner lets us show its tenders, never send anyone to its
         # site: no address of it leaves the server (web.py and the CSV do the same).
         from .facts import SHOWN_AS, shown_ref, source_name
 
@@ -170,7 +170,7 @@ class TenderOut(BaseModel):
         return data
 
 
-class TenderDetailOut(TenderOut):
+class TenderFullOut(TenderOut):
     raw_payload: dict | None
 
 

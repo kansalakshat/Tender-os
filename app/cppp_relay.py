@@ -97,7 +97,7 @@ class Captcha:
 
 
 @dataclass
-class TenderDetails:
+class CpppTender:
     sections: list[dict]
 
 
@@ -236,7 +236,7 @@ def new_image(state: str, tender_id: str) -> Captcha:
     return Captcha(_pack(session, tender_id), _png(image))
 
 
-def submit(state: str, tender_id: str, captcha_text: str) -> TenderDetails | Captcha:
+def submit(state: str, tender_id: str, captcha_text: str) -> CpppTender | Captcha:
     """The tender's details, or a fresh CAPTCHA with a message saying what went wrong."""
     session = _session_for(state, tender_id)
     text = captcha_text.strip()
@@ -267,4 +267,4 @@ return {{details}};
         _delete(c, session)
     if not result or not result.get("details"):
         raise RelayError("CPPP's tender page came back empty")
-    return TenderDetails(result["details"])
+    return CpppTender(result["details"])

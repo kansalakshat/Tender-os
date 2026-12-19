@@ -1,19 +1,31 @@
-"""Tender Detail: search by closing date -> notice pages -> stored rows, linked to our own GeM rows, and
+"""GeM partner: search by closing date -> notice pages -> stored rows, linked to our own GeM rows, and
 no link back to the site."""
 import json
-import re
+import os
+import subprocess
 from datetime import timedelta
 from urllib.parse import parse_qs
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
-from app.connectors import tenderdetail
-from app.connectors.tenderdetail import FIELDS, SEARCH, TenderDetailConnector, rupees
+from app.connectors import partner
+from app.connectors.partner import FIELDS, SEARCH, PartnerConnector, rupees
 from app.facts import tender_facts
 from app.models import Source, Tender, today_ist
 
-BASE = "https://www.tenderdetail.com"
+BASE = "https://partner.example"
+# The real address, if this machine has it (.env, loaded by app.db), read before the
+# fixture below swaps in BASE.
+REAL_URL = os.environ.get("PARTNER_URL", "")
+
+
+@pytest.fixture(autouse=True)
+def partner_address(monkeypatch):
+    """The real address is a secret (PARTNER_URL); these tests use a made-up one."""
+    monkeypatch.setenv("PARTNER_URL", BASE)
+    monkeypatch.setattr(PartnerConnector, "base_url", BASE)
 
 
 def card(tid):
@@ -95,10 +107,10 @@ def test_rupees():
 def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monkeypatch):
     # Rows written one at a time, so a page boundary falls mid-transaction.
     monkeypatch.setattr("app.connectors.base.UPSERT_BATCH", 1)
-    monkeypatch.setattr(tenderdetail, "DAYS_AHEAD", 5)
-    monkeypatch.setattr(tenderdetail, "REACHABLE", 2)
+    monkeypatch.setattr(partner, "DAYS_AHEAD", 5)
+    monkeypatch.setattr(partner, "REACHABLE", 2)
     with session_factory() as db:
-        td = Source(name="Tender Detail", base_url=BASE, license="owner-permission")
+        td = Source(name="GeM Partner", base_url=BASE, license="owner-permission")
         gem = Source(name="GeM", base_url="https://bidplus.gem.gov.in", license="p")
         db.add_all([td, gem]); db.flush()
         db.add(Tender(source_id=td.id, external_ref="3", title="Old", source_url="u",
@@ -112,7 +124,7 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         own_id, gem_id = own.id, gem.id
 
     requested = []
-    conn = TenderDetailConnector(session_factory=session_factory, client=site(requested))
+    conn = PartnerConnector(session_factory=session_factory, client=site(requested))
     conn.rate_limit_seconds = 0
     summary = conn.run()
     assert summary.status == "ok", summary.message
@@ -153,12 +165,11 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         as_gem = client.get("/tenders", params={"source_id": gem_id}).json()["items"]
     finally:
         app.dependency_overrides.clear()
-    assert "Digital VHF transceiver" in html and "tenderdetail.com" not in html
+    assert "Digital VHF transceiver" in html and "partner.example" not in html
     assert "View on portal" not in html
     assert "Digital VHF transceiver" in api[0] and "Digital VHF transceiver" in api[1]
-    assert not any("tenderdetail" in a.lower() or "TenderNotice" in a for a in api)
-    # The name, never the plain words "tender details" the site uses of its own pages.
-    assert not any(re.search(r"(?i)tenderdetail|tender detail(?!s)", p) for p in public)
+    assert not any("partner.example" in a or "TenderNotice" in a for a in api)
+    assert not any("partner.example" in p or "GeM Partner" in p for p in public)
     # It shows as GeM, under the GeM bid number, and the GeM filter includes it.
     assert facts["Source"] == "GeM" and facts["Tender ID"] == "GEM/2026/B/8238616"
     assert "GEM/2026/B/8238616" in [r["external_ref"] for r in as_gem]
@@ -170,12 +181,23 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
 
 
 def test_eases_off_when_the_site_answers_slowly(monkeypatch):
-    monkeypatch.setattr(tenderdetail, "SLOW", -1)          # every answer counts as slow
-    monkeypatch.setattr(tenderdetail, "SLOWEST", 0.03)
-    conn = TenderDetailConnector(session_factory=None, client=site([]))
+    monkeypatch.setattr(partner, "SLOW", -1)          # every answer counts as slow
+    monkeypatch.setattr(partner, "SLOWEST", 0.03)
+    conn = PartnerConnector(session_factory=None, client=site([]))
     conn.rate_limit_seconds = 0.01
     conn.get(BASE + "/robots.txt")
     assert conn.rate_limit_seconds == 0.02
     conn.get(BASE + "/robots.txt")
     conn.get(BASE + "/robots.txt")
     assert conn.rate_limit_seconds == 0.03                 # never past SLOWEST
+
+
+def test_the_partner_is_named_nowhere_in_the_repository():
+    """Its contract keeps it unnamed: the address lives only in PARTNER_URL (a
+    secret, in .env here). Checked against every tracked file, when it is set."""
+    host = REAL_URL.split("//")[-1].split("/")[0].removeprefix("www.")
+    if not host:
+        pytest.skip("PARTNER_URL is not set here")
+    word = host.split(".")[0]
+    hits = subprocess.run(["git", "grep", "-il", word], capture_output=True, text=True).stdout
+    assert hits == ""

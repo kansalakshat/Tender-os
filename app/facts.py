@@ -46,7 +46,7 @@ def sources(db) -> dict:
 
 # What visitors see in place of a source's own name. The partner's bids are GeM bids,
 # and its contract keeps its name off our site: it shows as the portal they came from.
-SHOWN_AS = {"Tender Detail": "GeM"}
+SHOWN_AS = {"GeM Partner": "GeM"}       # connectors/partner.py
 
 
 def shown_name(name: str) -> str:
