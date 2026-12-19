@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import html
 import json
-import re
 import logging
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Iterator
@@ -48,6 +50,13 @@ NO_MATCH = 100_000
 # A date with more bids than REACHABLE is read again in these orders too. Ties (bids
 # with no value) may still hide a few on such a day; on 19 Dec 2026 one day had 10,034.
 MORE_ORDERS = ("TenderValue-D", "SubmDate")
+# Notice pages read at once. Each takes ~0.7 s to arrive, so one at a time managed ~1.5 a
+# second whatever the pace; the shared pace (rate_limit_seconds) caps them together.
+WORKERS = 2
+# An answer slower than this (retries included) means the site is busy: the pace
+# doubles for the rest of the run, up to SLOWEST seconds between requests.
+SLOW = 5.0
+SLOWEST = 5.0
 # Bumped when notice_row() saves more: a stored row from an older version is read again.
 FIELDS = 2
 _NOTICE = re.compile(r'href="(/Indian-Tenders/TenderNotice/(\d+)/\w+)"')
@@ -160,7 +169,18 @@ class TenderDetailConnector(BaseConnector):
     base_url = "https://www.tenderdetail.com"
     paths = (SEARCH, NOTICES)
     license = "owner-permission"
-    rate_limit_seconds = 0.5
+    rate_limit_seconds = 0.4           # at most 2.5 requests a second, all workers together
+
+    def request(self, method: str, url: str, **kwargs):
+        """BaseConnector.request, easing off for good once the site answers slowly."""
+        started = time.monotonic()
+        try:
+            return super().request(method, url, **kwargs)
+        finally:
+            if time.monotonic() - started > SLOW and self.rate_limit_seconds < SLOWEST:
+                self.rate_limit_seconds = min(self.rate_limit_seconds * 2, SLOWEST)
+                log.warning("Tender Detail: slow answer; now %.1f s between requests",
+                            self.rate_limit_seconds)
     max_pages = PAGE_CAP        # per closing date; /cron/ingest lowers it
 
     def _search(self, day: date, page: int, order: str = "") -> tuple[dict[str, str], int]:
@@ -225,10 +245,13 @@ class TenderDetailConnector(BaseConnector):
                 yield None
                 for tid in self._held(list(fresh)):
                     del fresh[tid]
-                for tid, path in fresh.items():
-                    row = notice_row(tid, path, notice_fields(self.get(self.base_url + path).text))
-                    if row:
-                        yield row
+                with ThreadPoolExecutor(WORKERS) as pool:
+                    pages = pool.map(lambda path: self.get(self.base_url + path).text,
+                                     fresh.values())
+                    for (tid, path), page in zip(fresh.items(), pages):
+                        row = notice_row(tid, path, notice_fields(page))
+                        if row:
+                            yield row
         if not found_any:
             raise RuntimeError("Tender Detail: the search found no GeM bids; has it changed?")
 

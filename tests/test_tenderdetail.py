@@ -151,3 +151,15 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
     requested.clear()
     conn.run()
     assert [p for p in requested if "TenderNotice" in p] == ["/Indian-Tenders/TenderNotice/2/ab12cd"]
+
+
+def test_eases_off_when_the_site_answers_slowly(monkeypatch):
+    monkeypatch.setattr(tenderdetail, "SLOW", -1)          # every answer counts as slow
+    monkeypatch.setattr(tenderdetail, "SLOWEST", 0.03)
+    conn = TenderDetailConnector(session_factory=None, client=site([]))
+    conn.rate_limit_seconds = 0.01
+    conn.get(BASE + "/robots.txt")
+    assert conn.rate_limit_seconds == 0.02
+    conn.get(BASE + "/robots.txt")
+    conn.get(BASE + "/robots.txt")
+    assert conn.rate_limit_seconds == 0.03                 # never past SLOWEST
