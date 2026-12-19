@@ -1,16 +1,17 @@
-"""Tender Detail (tenderdetail.com), a tender aggregator, read over plain HTTP.
+"""GeM bids from a partner tender aggregator, read over plain HTTP.
 
 Read with its owner's written permission (December 2026): the data may be kept in our
-database and shown on our site, and visitors are not sent to tenderdetail.com
-(web.py gives these tenders no "View on portal" link). robots.txt allows every crawler.
+database and shown on our site only. The partner is never named or linked: its address
+comes from the PARTNER_URL setting (a secret, never in this repository), its rows show
+as GeM (facts.SHOWN_AS), and web.py gives them no "View on portal" link. Without
+PARTNER_URL the connector is not registered and does not run.
 
-GeM bids only, for now (owner's call, 19 Dec 2026). Every list and search on the site
-stops at page 200 (10,000 rows), and its GeM list holds ~51,000. So the bids are found
-through its search, one closing date at a time (about 4,000 a day): "Bids Are invited
-for", the title it gives every GeM bid, found 52,188 live ones on 19 Dec 2026. A search
-row gives only the notice's address; the buyer, bid number, value, EMD and dates are on
-the notice page, read once per bid not already held. Unlike GeM itself it answers any
-address, not only Indian ones, so it needs no laptop in India.
+GeM bids only, for now. Every list and search on the site stops at page 200 (10,000
+rows), and its GeM list holds ~51,000. So the bids are found through its search, one
+closing date at a time: "Bids Are invited for", the title it gives every GeM bid. A
+search row gives only the notice's address; the buyer, bid number, value, EMD and dates
+are on the notice page, read once per bid not already held. Unlike GeM itself it answers
+any address, not only Indian ones, so it needs no laptop in India.
 
 A bid we also hold from the GeM connector is stored too, but linked to that row by its
 bid number (duplicate_of), so one copy shows and the next run need not re-read it.
@@ -20,6 +21,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -164,9 +166,9 @@ def notice_row(tid: str, path: str, f: dict[str, str]) -> dict | None:
     }
 
 
-class TenderDetailConnector(BaseConnector):
-    source_name = "Tender Detail"
-    base_url = "https://www.tenderdetail.com"
+class PartnerConnector(BaseConnector):
+    source_name = "GeM Partner"                    # facts.SHOWN_AS shows it as GeM
+    base_url = os.environ.get("PARTNER_URL", "").rstrip("/")
     paths = (SEARCH, NOTICES)
     license = "owner-permission"
     rate_limit_seconds = 0.4           # at most 2.5 requests a second, all workers together
@@ -179,8 +181,8 @@ class TenderDetailConnector(BaseConnector):
         finally:
             if time.monotonic() - started > SLOW and self.rate_limit_seconds < SLOWEST:
                 self.rate_limit_seconds = min(self.rate_limit_seconds * 2, SLOWEST)
-                log.warning("Tender Detail: slow answer; now %.1f s between requests",
-                            self.rate_limit_seconds)
+                log.warning("%s: slow answer; now %.1f s between requests",
+                            self.source_name, self.rate_limit_seconds)
     max_pages = PAGE_CAP        # per closing date; /cron/ingest lowers it
 
     def _search(self, day: date, page: int, order: str = "") -> tuple[dict[str, str], int]:
@@ -205,8 +207,8 @@ class TenderDetailConnector(BaseConnector):
                     if total > NO_MATCH:
                         return
                     if total > REACHABLE:
-                        log.warning("Tender Detail: %s bids close on %s; reading it in %d"
-                                    " orders", total, day, 1 + len(MORE_ORDERS))
+                        log.warning("%s: %s bids close on %s; reading it in %d"
+                                    " orders", self.source_name, total, day, 1 + len(MORE_ORDERS))
                         orders.extend(MORE_ORDERS)
                 if not links:
                     break
@@ -253,7 +255,7 @@ class TenderDetailConnector(BaseConnector):
                         if row:
                             yield row
         if not found_any:
-            raise RuntimeError("Tender Detail: the search found no GeM bids; has it changed?")
+            raise RuntimeError(f"{self.source_name}: the search found no GeM bids; has it changed?")
 
     def committed(self) -> None:
         """After each commit: hide each new row whose bid number the GeM connector

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from abc import ABC, abstractmethod
@@ -64,7 +65,14 @@ def load_approved_sources() -> dict[str, dict]:
     if not APPROVED_SOURCES_FILE.exists():
         return {}
     data = yaml.safe_load(APPROVED_SOURCES_FILE.read_text(encoding="utf-8")) or {}
-    return {entry["domain"].lower(): entry for entry in data.get("sources", [])}
+    out = {}
+    for entry in data.get("sources", []):
+        domain = entry["domain"].lower()
+        if domain.startswith("env:"):   # an address kept out of the repository
+            domain = (urlsplit(os.environ.get(entry["domain"][4:], "")).hostname or "").lower()
+        if domain:
+            out[domain] = entry
+    return out
 
 
 def _block_gem(request: httpx.Request) -> None:
@@ -112,7 +120,7 @@ class BaseConnector(ABC):
         assert_not_blocked(self.base_url)
         self.session_factory = session_factory
         self._last_request = 0.0
-        # One pace for every thread a connector fetches with (Tender Detail reads
+        # One pace for every thread a connector fetches with (the partner reads
         # several notice pages at once): request starts stay rate_limit apart.
         self._pace = threading.Lock()
         # Why the last robots check said no. "Unreachable" and "disallowed" are very

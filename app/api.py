@@ -55,7 +55,7 @@ from .schemas import (
     MatchOut,
     Page,
     SourceOut,
-    TenderDetailOut,
+    TenderFullOut,
     TenderOut,
 )
 from .web import PRIVATE_SOURCE, asset, render, router as web_router
@@ -473,7 +473,7 @@ def export_tenders(
                              f'attachment; filename="tenderleo-{today_ist()}.csv"'})
 
 
-@app.get("/tenders/{tender_id}", response_model=TenderDetailOut)
+@app.get("/tenders/{tender_id}", response_model=TenderFullOut)
 def get_tender(tender_id: int, db: Session = Depends(get_db)):
     row = db.get(Tender, tender_id)
     if row is None:
