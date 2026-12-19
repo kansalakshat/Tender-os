@@ -135,6 +135,10 @@ class BaseConnector(ABC):
 
     def get(self, url: str, **kwargs) -> httpx.Response:
         """Rate-limited GET with exponential backoff (rules #3, #4)."""
+        return self.request("GET", url, **kwargs)
+
+    def request(self, method: str, url: str, **kwargs) -> httpx.Response:
+        """get(), for any method: a search form that only answers POST."""
         assert_not_blocked(url)
         delay = self.rate_limit_seconds
         last_exc: Exception | None = None
@@ -144,7 +148,7 @@ class BaseConnector(ABC):
                 time.sleep(wait)
             self._last_request = time.monotonic()
             try:
-                resp = self._client.get(url, **kwargs)
+                resp = self._client.request(method, url, **kwargs)
             except BlockedSourceError:
                 raise
             except httpx.HTTPError as exc:

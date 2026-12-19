@@ -1,9 +1,15 @@
-"""Tender Detail: GeM list -> notice pages -> stored rows, linked to our own GeM rows, and
+"""Tender Detail: search by closing date -> notice pages -> stored rows, linked to our own GeM rows, and
 no link back to the site."""
+import json
+from datetime import timedelta
+from urllib.parse import parse_qs
+
 import httpx
 from fastapi.testclient import TestClient
 
-from app.connectors.tenderdetail import LISTING, TenderDetailConnector, rupees
+from app.connectors import tenderdetail
+from app.connectors.tenderdetail import SEARCH, TenderDetailConnector, rupees
+from app.models import today_ist
 from app.models import Source, Tender
 
 BASE = "https://www.tenderdetail.com"
@@ -37,15 +43,33 @@ BARE = ('<script type="application/ld+json">{"@type": "Dataset", "name": "Solar 
 
 def site(requested):
     n = "/Indian-Tenders/TenderNotice/"
+    today, tomorrow, after = (f"{today_ist() + timedelta(days=i):%d/%m/%Y}" for i in range(3))
+    # (closing date, page, order) -> rows of the search's answer; anything else is empty.
+    # Today holds more than REACHABLE (patched to 2), so bid 6 shows only in another order.
+    search = {(today, "1", ""): card(1) + card(2) + card(3) + card(1),
+              (today, "2", ""): card(3) + card(4),           # 3 again: results shifted
+              (today, "1", "TenderValue-D"): card(6) + card(4),
+              (tomorrow, "1", ""): card(5),
+              # No match: the search drops its filters and answers with everything.
+              (after, "1", ""): card(9)}
+    totals = {today: 5, tomorrow: 1, after: 6_482_353}
     pages = {"/robots.txt": "User-agent: *\nAllow: /",
-             LISTING: card(1) + card(2) + card(3) + card(1),
-             LISTING + "/2": card(3) + card(4) + card(5),     # 3 again: the listing shifted
-             LISTING + "/3": "<p>no tenders</p>",
              n + "1/ab12cd": notice(VHF), n + "2/ab12cd": notice(KERALA, "Online"),
-             n + "4/ab12cd": notice(HELD), n + "5/ab12cd": BARE}
+             n + "4/ab12cd": notice(HELD), n + "5/ab12cd": BARE,
+             n + "6/ab12cd": notice({**VHF, "Tender No": "GEM/2026/B/6"}),
+             n + "9/ab12cd": notice({**VHF, "Tender No": "GEM/2019/B/9"})}
 
     def handle(req):
         requested.append(req.url.path)
+        if req.url.path == SEARCH:
+            assert req.method == "POST"
+            form = {k: v[0] for k, v in parse_qs(req.content.decode()).items()}
+            assert form["keyword"] == "Bids Are invited for"
+            assert form["FilterDueDateFrom"] == form["FilterDueDateTo"]
+            day = form["FilterDueDateFrom"]
+            rows = search.get((day, form["Page"], form.get("FilterOrderBy", "")), "")
+            total = totals.get(day, 0) if form["Page"] == "1" else 0
+            return httpx.Response(200, text=json.dumps({"result": rows, "lcount": total}))
         body = pages.get(req.url.path)
         return httpx.Response(200 if body else 404, text=body or "")
     return httpx.Client(transport=httpx.MockTransport(handle))
@@ -60,6 +84,8 @@ def test_rupees():
 def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monkeypatch):
     # Rows written one at a time, so a page boundary falls mid-transaction.
     monkeypatch.setattr("app.connectors.base.UPSERT_BATCH", 1)
+    monkeypatch.setattr(tenderdetail, "DAYS_AHEAD", 5)
+    monkeypatch.setattr(tenderdetail, "REACHABLE", 2)
     with session_factory() as db:
         td = Source(name="Tender Detail", base_url=BASE, license="owner-permission")
         gem = Source(name="GeM", base_url="https://bidplus.gem.gov.in", license="p")
@@ -75,10 +101,10 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
     conn.rate_limit_seconds = 0
     summary = conn.run()
     assert summary.status == "ok", summary.message
-    assert summary.new == 3                                  # 1, 4 and 5
+    assert summary.new == 4                                  # 1, 4, 5 and 6
 
     notices = sorted(p for p in requested if "TenderNotice" in p)
-    assert notices == [f"/Indian-Tenders/TenderNotice/{i}/ab12cd" for i in (1, 2, 4, 5)]
+    assert notices == [f"/Indian-Tenders/TenderNotice/{i}/ab12cd" for i in (1, 2, 4, 5, 6)]  # never 9
 
     with session_factory() as db:
         t = db.query(Tender).filter_by(external_ref="1").one()
@@ -102,7 +128,7 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
     assert "Digital VHF transceiver" in html and "tenderdetail.com" not in html
     assert "View on portal" not in html
 
-    # A second run reads the listing and only the one notice that is not a GeM bid.
+    # A second run reads the search and only the one notice that is not a GeM bid.
     requested.clear()
     conn.run()
     assert [p for p in requested if "TenderNotice" in p] == ["/Indian-Tenders/TenderNotice/2/ab12cd"]
