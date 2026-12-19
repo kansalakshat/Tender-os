@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{#- Create tender, page 1: basic details and covers (GePNIC steps 1 and 2).
+    Canvas board "Govt-style · Publish 1". Works without JavaScript;
+    private_nit.js only hides the cover and invited boxes that do not apply. -#}
+{% import "_nit.html" as n with context %}
+{% block body %}<section class=pv><div class=wrap>
+{{ n.head() }}
+<div class=pvgrid3>
+{{ n.steps_nav() }}
+
+<form class="pvcard pvmain" method=post action="{{ '/private/%d/step/1'|format(p.id) if p else '/private/step/1' }}" id=pvnit>
+ <section id=s1>
+  <p class=pvsub>Step 1 of 8</p>
+  <h2>Basic details</h2>
+  <div class=pvcols>
+   {{ n.field('reference_no', 'Tender Reference No.', true, hint='Your own number for this tender, as in your files. For example: RSS/ADM/2026/014', extra='minlength=3 maxlength=60') }}
+   {{ n.select('tender_type', 'Tender Type', tender_types, blank='', id='pvtype', hint='Open: any company can bid. Limited or Single: only the companies you invite.') }}
+   {{ n.select('category', 'Tender Category', categories) }}
+   {{ n.select('form_of_contract', 'Form of Contract', forms) }}
+  </div>
+  <div class=pvinvite id=pvinvite>
+   {{ n.area('invited', 'Invited companies (for Limited or Single)', false, 3, 'One email a line. They are never shown on the tender.', 'maxlength=6000') }}
+  </div>
+  <div class=pvcols>
+   {{ n.yesno('allow_resubmission', 'Allow resubmission', 'Bidders can send a new bid before the end date. The last one counts.') }}
+   {{ n.yesno('allow_withdrawal', 'Allow withdrawal', 'Bidders can take a bid back before the end date, up to 2 times.') }}
+  </div>
+  <fieldset class=pvchips{{ n.bad('instruments') }}>
+   <legend class=pvleg>Payment mode: Offline. Instruments you accept for the fee and EMD <em>*</em></legend>
+   {%- for i in instruments %}
+   <label class=pvchip><input type=checkbox name=instruments value="{{ i }}"{% if i in values.get('instruments', []) %} checked{% endif %}><span>{{ i }}</span></label>
+   {%- endfor %}
+   {{ n.err('instruments') }}
+  </fieldset>
+ </section>
+
+ <section id=s2>
+  <p class=pvsub>Step 2 of 8</p>
+  <h2>Covers</h2>
+  <p class=pvsub>Bidders seal their bid in covers. Each cover is opened on its own, the price cover last.</p>
+  <div class=pvcols>
+   {{ n.select('covers', 'No. of Covers', [1, 2, 3, 4], blank='', id='pvcovers') }}
+  </div>
+  <ol class=pvcovers>
+   {%- for k in range(1, 5) %}
+   <li data-cover="{{ k }}">
+    <b>Cover count {{ k }}:</b>
+    {%- for t in cover_types[k] %} <span class=pvctag>{{ loop.index }}. {{ t }}</span>{% endfor %}
+   </li>
+   {%- endfor %}
+  </ol>
+  {%- for i in range(1, 4) %}
+  <div class=pvcdocs data-need="{{ i }}">
+   {{ n.area('cover%d_docs'|format(i), 'Documents bidders upload in cover %d'|format(i), i == 1, 4,
+             'One document a line. Used when the tender has %s.'|format('any number of covers' if i == 1 else '%d or more covers'|format(i + 1)),
+             'maxlength=2500', i == 1) }}
+  </div>
+  {%- endfor %}
+  <p class=pvsub>The last cover always holds the BOQ (price sheet). You add its items on the next page.</p>
+ </section>
+
+ <div class=pvfoot>
+  <span class=pvsub>Nothing is public until you publish and it passes the checks.</span>
+  <button class=hbtn type=submit>Save and next: fee and work item{{ icon('arrow-right') }}</button>
+ </div>
+</form>
+{{ n.side() }}
+</div>
+</div></section>
+<script defer src="{{ asset('js/private_nit.js') }}"></script>{% endblock %}

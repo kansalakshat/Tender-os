@@ -1332,6 +1332,10 @@ def tender_detail(
     if t is None:
         raise HTTPException(status_code=404, detail="tender not found")
     src = sources(db).get(t.source_id)
+    if src is None and t.source_id:
+        # The list is cached for 5 minutes; a source made since (the first
+        # private tender's) is read on its own rather than shown as unknown.
+        src = db.get(Source, t.source_id)
 
     raw = t.raw_payload if isinstance(t.raw_payload, dict) else {}
     sectors = sorted(SECTOR_LABELS[k] for k in derive_sectors(t.title))
@@ -1352,11 +1356,21 @@ def tender_detail(
     # Posted on Tenderleo by a verified company: who to send a bid to. The email
     # is for signed-in visitors only; the phone and site address are never shown.
     private = None
-    if src is not None and src.name == PRIVATE_SOURCE:
-        row = db.execute(select(PrivateTender.contact_name, PrivateTender.contact_email)
-                         .where(PrivateTender.tender_id == t.id)).first()
-        private = {"name": row[0] if row and user else "",
-                   "email": row[1] if row and user else ""}
+    from .private_tenders import schema_ready
+    if src is not None and src.name == PRIVATE_SOURCE and schema_ready(db):
+        pt = db.execute(select(PrivateTender).where(PrivateTender.tender_id == t.id)
+                        ).scalar_one_or_none()
+        private = {"name": pt.contact_name if pt and user else "",
+                   "email": pt.contact_email if pt and user else "", "nit": None,
+                   "bidding": None}
+        # Written with the govt-style pages: the notice section by section.
+        # public_view() leaves out the openers, invited list and site address.
+        if pt is not None and pt.tender_no and (pt.nit or {}).get("basic"):
+            from .private_nit import public_view
+            private["nit"] = public_view(pt, signed_in=user is not None)
+            from .private_bids import bids_ready, tender_side
+            if bids_ready(db) and pt.status == "live":
+                private["bidding"] = tender_side(db, pt, user, company)
     return render(
         "tender.html", title=t.title[:60], t=t, company=company, raw=raw,
         state=state, city=city, tmap=tender_map(state, city), today=today, page_url=page_url,
@@ -1491,12 +1505,24 @@ async def cppp_open(request: Request, tender_id: int, db: Session = Depends(get_
 def browse(db: Session = Depends(get_db)) -> str:
     """Read-only view of the whole corpus. Filtering happens in GET /tenders --
     this page is the form around it, not a second query path."""
-    return shared(db, ("browse",), 300, lambda db: render(
-        "browse.html", title="Browse tenders",
-        sources=db.execute(select(Source.id, Source.name).order_by(Source.name)).all(),
+    return shared(db, ("browse",), 300, _browse_page)
+
+
+def _browse_page(db: Session) -> str:
+    rows = db.execute(select(Source.id, Source.name).order_by(Source.name)).all()
+    # The "Private tenders only" box: which source holds them, for the tag the
+    # script puts on each private row, and how many are open now, for its count.
+    pvt = next((sid for sid, name in rows if name == PRIVATE_SOURCE), None)
+    open_private = db.execute(
+        select(func.count()).select_from(Tender)
+        .where(Tender.source_id == pvt, Tender.duplicate_of.is_(None),
+               or_(Tender.deadline.is_(None), Tender.deadline >= today_ist()))
+    ).scalar_one() if pvt is not None else 0
+    return render(
+        "browse.html", title="Browse tenders", sources=rows,
         states=STATES, sectors=sorted(SECTOR_LABELS.items(), key=lambda kv: kv[1]),
-        quick_sectors=BROWSE_QUICK_SECTORS,
-        districts={st: sorted(ds) for st, ds in DISTRICTS.items()}))
+        quick_sectors=BROWSE_QUICK_SECTORS, private_source=pvt, open_private=open_private,
+        districts={st: sorted(ds) for st, ds in DISTRICTS.items()})
 
 
 # The category buttons over the results: short names for the busiest sectors.
@@ -1757,7 +1783,7 @@ def participate_stop(tender_id: int, db: Session = Depends(get_db),
 # `closing` (a "Closing" button) is kept and turned back into a deadline on
 # reopen; the deadline_to it produced is not, since that date goes stale.
 SEARCH_KEYS = ("q", "organization", "source_id", "state", "city", "sector", "sort",
-               "include_closed", "closing", "min_value", "max_value")
+               "include_closed", "closing", "private", "min_value", "max_value")
 MAX_SEARCHES = 50
 
 

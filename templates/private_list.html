@@ -4,7 +4,7 @@
 <div class=pvhead>
  <div><p class=pvkick>More &middot; Private tenders</p>
  <h1 class=pvh1>Your private tenders</h1></div>
- <p class=pvtags><a class=hbtn href="/private/post">Post a private tender{{ icon('arrow-right') }}</a></p>
+ <p class=pvtags><a class="hbtn ghost" href="/private/bids">My bids</a><a class=hbtn href="/private/post">Post a private tender{{ icon('arrow-right') }}</a></p>
 </div>
 <section class="pvcard pvmain">
 {%- if not rows %}
@@ -13,8 +13,8 @@
  <ul class=pvlist>
  {%- for r in rows %}
   <li><span class="pvpill {{ {'live': 'ok', 'held': 'warn', 'rejected': 'bad', 'removed': 'bad'}.get(r.status, '') }}">{{ labels.get(r.status, r.status) }}</span>
-   <a href="{{ '/private/%d/review'|format(r.id) if r.status == 'draft' else '/private/%d'|format(r.id) }}"><b>{{ r.title }}</b></a>
-   <small>Closes {{ r.deadline|short_date }}</small></li>
+   <a href="{{ '/private/%d/step/1'|format(r.id) if r.status == 'draft' else '/private/%d'|format(r.id) }}"><b>{{ r.title or 'Draft, not named yet' }}</b></a>
+   <small>{% if r.tender_no %}TDLEO_{{ '%06d'|format(r.tender_no) }} &middot; {% endif %}{% if r.reference_no %}Ref. {{ r.reference_no }} &middot; {% endif %}{% if r.deadline %}Closes {{ r.deadline|short_date }}{% else %}No dates yet{% endif %}</small></li>
  {%- endfor %}
  </ul>
 {%- endif %}

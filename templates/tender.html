@@ -76,7 +76,7 @@
    data-tender="{{ t.id }}" data-on="{{ 'true' if participating else 'false' }}"
    data-signed-in="{{ 'true' if signed_in else 'false' }}" aria-pressed="{{ 'true' if participating else 'false' }}">
    {{ icon('check-circle') }}<span>{{ "You're bidding on this" if participating else 'Ready to fill this tender' }}</span></button>
-  <span class=hint id=readymsg role=status>{% if participating %}Listed on your <a href="/dashboard#bidding">dashboard</a>.{% else %}Tracks it on your dashboard and walks you through the documents.{% endif %}</span></p>
+  <span class=hint id=readymsg role=status>{% if private is not none and private.bidding and private.bidding.can_bid %}<a href="/private/{{ private.nit.pid }}/bid">Fill your bid online</a>, or track it on your dashboard.{% elif participating %}Listed on your <a href="/dashboard#bidding">dashboard</a>.{% else %}Tracks it on your dashboard and walks you through the documents.{% endif %}</span></p>
  {%- endif %}
 
  {#- Links until the script makes them tabs: each one jumps to its section. -#}
@@ -228,7 +228,12 @@
 <div class=sourcebox id=privateBid>
  <h2>How to bid</h2>
  <p>{{ t.organization }} posted this tender on Tenderleo. Our team verified the company's papers before it could post.</p>
- {%- if private.email %}
+ {%- if private.nit %}{% with nit = private.nit, answers = (private.bidding.answers if private.bidding else []) %}{% include "_private_notice.html" %}{% endwith %}
+ <h3>Sending your bid</h3>{% endif %}
+ {%- if private.bidding %}
+ <p>Bids are made online on Tenderleo and stay sealed until the bid opening. Use
+  <a href="/private/{{ private.nit.pid }}/bid">Ready to fill this tender</a>; questions to the buyer go from the same page until the clarification end.</p>
+ {%- elif private.email %}
  <p>Send your offer and documents to <b>{{ private.name }}</b> at
   <a href="mailto:{{ private.email }}?subject={{ ('Bid: ' ~ t.title[:80])|urlencode }}">{{ private.email }}</a>
   before {{ fx.get('Bids close') }}.</p>
@@ -276,7 +281,27 @@
  documents.</p>
 </div>
 {%- endif %}
-{%- if not closed %}
+{%- set bidding = private.bidding if private is not none else none %}
+{%- if bidding %}
+<div class=participate id=bidOnline>
+ {%- if bidding.bid and bidding.bid.submitted %}
+ <div><h2>Your bid is in</h2>
+ <p class=hint>{{ bidding.bid.id }} &middot; submitted. You can see it, or change it while bids are open, until {{ bidding.closes }}.</p></div>
+ <a class=btn href="/private/{{ private.nit.pid }}/bid">Open my bid{{ icon('arrow-right') }}</a>
+ {%- elif bidding.can_bid %}
+ <div><h2>Ready to participate?</h2>
+ <p class=hint>Bid online on Tenderleo, the same steps as a govt portal: fee and EMD details, cover documents, BOQ rates, then freeze with an email code. Bids close {{ bidding.closes }}.</p></div>
+ <a class=btn href="/private/{{ private.nit.pid }}/bid">{{ 'Continue my bid' if bidding.bid else 'Ready to fill this tender' }}{{ icon('arrow-right') }}</a>
+ {%- elif not signed_in and bidding.open %}
+ <div><h2>Ready to participate?</h2>
+ <p class=hint>Sign in to bid online. Bids close {{ bidding.closes }}.</p></div>
+ <a class=btn href="/login?next=/private/{{ private.nit.pid }}/bid">Sign in to bid{{ icon('arrow-right') }}</a>
+ {%- else %}
+ <div><h2>Bidding</h2>
+ <p class=hint>{{ bidding.blocked or bidding.why }}</p></div>
+ {%- endif %}
+</div>
+{%- elif not closed %}
 <div class=participate>
  <div><h2>Ready to participate?</h2>
  <p class=hint>{% if private is not none %}Gather the paperwork above and send your offer to the buyer before {{ fx.get('Bids close') }}.{% else %}Download the tender documents, gather the paperwork above, and submit your bid on the portal before {{ fx.get('Bids close') }}.{% endif %}</p></div>

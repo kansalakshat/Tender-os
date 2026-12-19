@@ -10,6 +10,9 @@ const form = document.getElementById('f');
 // (form=f).
 const FIELDS = ['q', 'organization', 'state', 'city', 'sector', 'source_id', 'closing'];
 const DISTRICTS = JSON.parse(form.dataset.districts);
+// The source that holds the tenders companies post on Tenderleo: its rows get
+// a "Private" tag. Empty until the first private tender goes live.
+const privateSource = form.dataset.privateSource;
 // What each filter is called on its chip in the "filters in use" row.
 const LABELS = {q: 'Search', organization: 'Company', state: 'State', city: 'District',
                 sector: 'Category', source_id: 'Portal', closing: 'Deadline', amount: 'Amount'};
@@ -46,6 +49,7 @@ function params(){
   // date. Reading the visitor's clock instead meant a wrong or simply
   // differently-zoned device decided what counted as still open.
   if(!form.open_only.checked) p.set('include_closed', 'true');
+  if(form.private.checked) p.set('private', 'true');
   return p;
 }
 
@@ -88,6 +92,7 @@ function chips(){
     const shown = el.tagName === 'SELECT' ? el.options[el.selectedIndex].text : v;
     out.push([k, LABELS[k], shown]);
   }
+  if(form.private.checked) out.push(['private', 'Showing', 'private tenders only']);
   if(!form.open_only.checked) out.push(['open_only', 'Showing', 'closed tenders too']);
   document.getElementById('fchips').innerHTML = out.map(([k, label, shown]) =>
     '<li><span>' + esc(label) + ': <b>' + esc(shown) + '</b></span>'
@@ -101,6 +106,7 @@ document.getElementById('fchips').addEventListener('click', e => {
   if(!b) return;
   const k = b.dataset.k;
   if(k === 'open_only') form.open_only.checked = true;
+  else if(k === 'private') form.private.checked = false;
   else form[k].value = '';
   if(k === 'q') kq.value = '';
   if(k === 'state') cities();
@@ -131,6 +137,8 @@ function row(t, words, seen){
     + '<td class=b2title>' + (opened ? '<span class=b2seen title="Opened before">' + ico('checks')
       + '<span class=sr>Opened before. </span></span>' : '')
     + '<a href="' + url + '">' + marked(t.title, words) + '</a>'
+    + (privateSource && String(t.source_id) === privateSource
+       ? '<span class=b2pvtag>Private</span><span class=b2pvok>' + ico('check') + 'Verified buyer</span>' : '')
     +   '<small>' + (f.Source ? esc(f.Source) : '') + (t.external_ref ? ' &middot; ' + esc(t.external_ref) : '') + '</small></td>'
     + '<td class=b2buyer><span>' + esc(t.organization || 'Unnamed buyer') + '</span>'
     +   (where ? '<small>' + esc(where) + '</small>' : '') + '</td>'
@@ -230,6 +238,7 @@ function seed(){
     form.amount.value = (u.get('min_value') || '') + '-' + (u.get('max_value') || '');
   if(u.has('sort')) form.sort.value = u.get('sort');
   if(u.get('include_closed') === 'true') form.open_only.checked = false;
+  if(u.get('private') === 'true') form.private.checked = true;
   return Math.max(0, parseInt(u.get('offset') || '0', 10) || 0);
 }
 

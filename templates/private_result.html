@@ -25,7 +25,7 @@
   <h2>One check needs a person</h2>
   <p>{{ p.hold_reason }}</p>
   <p class=pvsub>Fix it and send again to go live in minutes. Or leave it, and our team will look within 1 working day.</p>
-  <p class=pvacts><a class=hbtn href="/private/{{ p.id }}/edit">Fix and send again</a></p>
+  <p class=pvacts><a class=hbtn href="/private/{{ p.id }}/step/1">Fix and send again</a></p>
  </div>
  {%- else %}
  <div class="pvres bad">
@@ -35,7 +35,7 @@
  </div>
  {%- endif %}
 
- <div class=pvtitle><b>{{ p.title }}</b>{% if p.submitted_at %}<span>Sent {{ p.submitted_at|ist_date|short_date }}, {{ p.submitted_at|ist_time }}</span>{% endif %}</div>
+ <div class=pvtitle><b>{% if p.tender_no %}<span class=pvnid>TDLEO_{{ '%06d'|format(p.tender_no) }}</span> {% endif %}{{ p.title }}</b>{% if p.submitted_at %}<span>Sent {{ p.submitted_at|ist_date|short_date }}, {{ p.submitted_at|ist_time }}</span>{% endif %}</div>
  <h3>Automatic checks: {{ passed }} of {{ total }} passed</h3>
  <ul class=pvchecks>
  {%- for c in p.checks or [] %}
@@ -44,6 +44,33 @@
    <em>{{ 'Passed' if c.ok else 'Needs a person' }}</em></li>
  {%- endfor %}
  </ul>
+
+ {%- if bidding %}
+ <h3 id=bids>Bids</h3>
+ {%- if bidding.closed %}
+ <p class=pvnote><b>{{ bidding.bids }} bid{{ '' if bidding.bids == 1 else 's' }} received.</b> They stay sealed until the bid opening on {{ bidding.opens }}.</p>
+ {%- else %}
+ <p class=pvsub>Bids are sealed. You see how many came in once bids close, and their contents at the opening on {{ bidding.opens }}.</p>
+ {%- endif %}
+
+ <h3 id=questions>Questions from bidders</h3>
+ {%- if not bidding.questions %}
+ <p class=pvsub>No questions yet. Bidders can ask until the clarification end date.</p>
+ {%- endif %}
+ <ol class=pvqa>
+ {%- for q in bidding.questions %}
+  <li><p><b>Q.</b> {{ q.q }}</p><small>Asked {{ q.asked }}</small>
+  {%- if bidding.can_answer %}
+   <form method=post action="/private/{{ p.id }}/questions/{{ q.id }}/answer" class=pvqaform>
+    <label class=pvf><span>{{ 'Your answer (shown on the tender page)' if not q.a else 'Change your answer' }}</span>
+     <textarea name=answer rows=3 required minlength=2 maxlength=2000>{{ q.a or '' }}</textarea></label>
+    <button class=hbtn type=submit>{{ 'Publish answer' if not q.a else 'Update answer' }}</button>
+   </form>
+  {%- elif q.a %}<p><b>A.</b> {{ q.a }}</p>{% endif %}
+  </li>
+ {%- endfor %}
+ </ol>
+ {%- endif %}
 </section>
 <aside class=pvside>
  <section class="pvcard navy">

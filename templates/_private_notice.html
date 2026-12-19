@@ -1,0 +1,33 @@
+{#- A private tender's notice, laid out like a CPPP tender page (canvas board
+    "Govt-style · Tender"). `nit` comes from private_nit.public_view(), which
+    never holds the openers, the invited list or the site address. -#}
+{%- macro rows(pairs) %}<dl>{% for k, v in pairs %}{% if v not in (none, '') %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endif %}{% endfor %}</dl>{% endmacro -%}
+<div class=pvn id=privateNotice>
+ <p><span class=pvnid>{{ icon('shield-check') }}{{ nit.tender_id }}</span></p>
+ {%- if nit.invited_only %}
+ <p class="pvnote">This is a {{ nit.tender_type|lower }} tender: only the companies the buyer invited can bid.</p>
+ {%- endif %}
+ <section class=pvgroup><div class=pvghead><b>Basic details</b></div>{{ rows(nit.basic) }}</section>
+ <section class=pvgroup><div class=pvghead><b>Covers information</b></div>
+  <ol class=pvncov>{% for c in nit.covers %}<li><b>Cover {{ c.cover }}: {{ c.type }}</b>
+   <ul>{% for d in c.docs %}<li>{{ d }}</li>{% endfor %}</ul></li>{% endfor %}</ol></section>
+ <section class=pvgroup><div class=pvghead><b>Tender fee and EMD</b></div>{{ rows(nit.fee) }}</section>
+ <section class=pvgroup><div class=pvghead><b>Work item details</b></div>{{ rows(nit.work) }}</section>
+ <section class=pvgroup><div class=pvghead><b>BOQ</b><a href="/private/{{ nit.pid }}/boq.csv" download>{{ icon('download') }}Download BOQ (CSV)</a></div>
+  <div class=pvboqwrap><table class=pvboq>
+   <thead><tr><th scope=col>Sl</th><th scope=col>Item</th><th scope=col>Quantity</th><th scope=col>Unit</th></tr></thead>
+   <tbody>{% for r in nit.boq %}<tr><td>{{ loop.index }}</td><td>{{ r.item }}</td><td>{{ r.qty }}</td><td>{{ r.unit }}</td></tr>{% endfor %}</tbody>
+  </table></div></section>
+ <section class=pvgroup><div class=pvghead><b>Critical dates</b><small>India time</small></div>{{ rows(nit.dates) }}</section>
+ <section class=pvgroup><div class=pvghead><b>Tender documents</b></div>
+  {%- if nit.docs %}
+  <p class=pvndl>{% for d in nit.docs %}<a class="hbtn ghost" href="/private/{{ nit.pid }}/doc/{{ d.n }}" download>{{ icon('download') }}{{ d.label }}: {{ d.name }}</a>{% endfor %}</p>
+  {%- else %}<p class=pvndl>No documents.</p>{% endif %}
+ </section>
+ <section class=pvgroup><div class=pvghead><b>Tender Inviting Authority</b></div>{{ rows(nit.tia) }}</section>
+ {%- if answers %}
+ <section class=pvgroup id=clarifications><div class=pvghead><b>Clarifications</b><small>{{ answers|length }} answered</small></div>
+  <ol class=pvqa>{% for x in answers %}<li><p><b>Q.</b> {{ x.q }}</p><p><b>A.</b> {{ x.a }}</p><small>Answered {{ x.at }}</small></li>{% endfor %}</ol>
+ </section>
+ {%- endif %}
+</div>

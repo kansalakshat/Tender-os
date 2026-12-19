@@ -1,7 +1,7 @@
 """trigram index on tenders.external_ref, for search by tender number
 
-Revision ID: 0021
-Revises: 0020
+Revision ID: 0023
+Revises: 0022
 
 GET /tenders?q= now matches the tender number as well as the title
 (`title ILIKE '%q%' OR external_ref ILIKE '%q%'`). With a trigram index on
@@ -12,8 +12,8 @@ Postgres-only, like 0005. pg_trgm was enabled there.
 """
 from alembic import op
 
-revision = "0021"
-down_revision = "0020"
+revision = "0023"
+down_revision = "0022"
 branch_labels = None
 depends_on = None
 

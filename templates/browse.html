@@ -8,10 +8,15 @@
 {% block body %}<section class="sec bpage bx2"><div class=wrap>
 <h1 class=sr>Browse tenders</h1>
 <div class=b2grid>
-<form id=f class=b2side data-districts='{{ districts|tojson }}'>
+<form id=f class=b2side data-districts='{{ districts|tojson }}' data-private-source="{{ private_source or '' }}">
  <p class=b2sidehead><b>Advanced Filters</b> <a href="/browse" class=fclear>Clear All</a></p>
  <label class=b2f><span>Keyword Search</span>
   <span class=b2in>{{ icon('magnifying-glass') }}<input id=kq autocomplete=off spellcheck=false placeholder="Search by title or tender number..."></span></label>
+ {#- Tenders companies post on Tenderleo themselves (app/private_tenders.py).
+     The More menu's "See private tenders" opens this page with it ticked. -#}
+ <label class=b2pv><input type=checkbox name=private>
+  <span class=b2pvtxt><b>Private tenders only</b><small>RFQs from companies and private buyers</small></span>
+  {%- if open_private %}<span class=b2pvn title="Open private tenders">{{ open_private }}</span>{% endif %}</label>
  <label class=b2f><span>State</span>
   <select name=state><option value="">All States</option>
   {%- for s in states %}<option>{{ s }}</option>{% endfor -%}

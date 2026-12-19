@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{#- The last step of a bid: the 4-digit code emailed to the account, as the
+    OTP on GeM. The token is signed and holds only a keyed hash of the code. -#}
+{% block body %}<section class=pv><div class=wrap>
+<p class=pvkick>Private tender &middot; {{ code }} &middot; Freeze bid</p>
+<h1 class=pvh1>Freeze your bid</h1>
+
+<div class=pvgrid>
+<section class="pvcard pvmain pvcode">
+ <span class=pvlock>{{ icon('lock-simple') }}</span>
+ <h2>Enter the 4-digit code</h2>
+ {%- if token %}
+ <p>We emailed a code to <b>{{ email }}</b>. It works for {{ minutes }} minutes.
+  Your bid is frozen and submitted only after this.</p>
+ {%- endif %}
+ <div class=pvtitle><b>{{ p.title }}</b></div>
+ {%- if token %}
+ <form method=post action="/private/{{ p.id }}/bid/freeze" class=pvcodeform>
+  <input type=hidden name=token value="{{ token }}">
+  <label class=pvf><span>Code from the email</span>
+   <input name=code required inputmode=numeric pattern="[0-9]{4}" maxlength=4 minlength=4
+     autocomplete=one-time-code autofocus{% if error %} aria-invalid=true aria-describedby=codeerr{% endif %}></label>
+  {%- if error %}<p class=pverr id=codeerr role=alert>{{ error }}</p>{% endif %}
+  <p class=pvacts><button class=hbtn type=submit>Verify and freeze bid</button></p>
+ </form>
+ {%- elif error %}<p class=pverr role=alert>{{ error }}</p>{% endif %}
+ <form method=post action="/private/{{ p.id }}/bid/freeze" class=pvfoot>
+  <span class=pvsub>No email? Check spam, or</span>
+  <span class=pvsend><button class="hbtn ghost" type=submit>Send a new code</button>
+   <a class="hbtn ghost" href="/private/{{ p.id }}/bid">Back to the bid</a></span>
+ </form>
+</section>
+<aside class=pvside>
+ <section class="pvcard navy">
+  <h3>Why a code?</h3>
+  <ul><li>It shows the bid is frozen by the person who owns this account.</li>
+   <li>Like the OTP on GeM, in place of a digital signature.</li></ul>
+ </section>
+</aside>
+</div>
+</div></section>{% endblock %}

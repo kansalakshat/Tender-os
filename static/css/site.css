@@ -996,7 +996,7 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .b2grid{display:grid;gap:1.25rem;align-items:start}
 @media (min-width:62rem){.b2grid{grid-template-columns:19rem minmax(0,1fr)}}
 .b2side,.b2main{padding:1.25rem;border:1px solid var(--hline);border-radius:20px;background:var(--panel);box-shadow:0 12px 32px rgba(26,95,224,.06)}
-@media (min-width:62rem){.b2side{position:sticky;top:5.5rem}}
+@media (min-width:62rem){.b2side{position:sticky;top:5.5rem;max-height:calc(100vh - 6.5rem);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
 .b2sidehead{display:flex;justify-content:space-between;align-items:center;margin:0 0 1rem}
 .b2sidehead b{font-size:1.05rem;color:var(--hnavy)}
 .b2sidehead a{font-size:.85rem;font-weight:600;color:var(--hb)}
@@ -1009,6 +1009,22 @@ main .aph{display:block;margin:0;max-width:40rem;font-size:clamp(2.1rem,1.3rem +
 .b2in{position:relative;display:flex;align-items:center;gap:.5rem}
 .b2in>.i{flex:none;width:1.05rem;height:1.05rem;color:var(--muted)}
 .b2chk{margin:.25rem 0 .9rem;font-size:.88rem;color:var(--muted)}
+/* "Private tenders only": a ticked box turns the card purple, like the tag on the rows */
+.b2pv{position:relative;display:grid;grid-template-columns:1.25rem minmax(0,1fr) auto;gap:.7rem;align-items:center;margin:0 0 .75rem;padding:.7rem .8rem;border:1px solid var(--hline);border-radius:12px;background:var(--panel);cursor:pointer}
+.b2pv input{width:1.1rem;height:1.1rem;margin:0;accent-color:#6D4BC2;cursor:pointer}
+.b2pvtxt{display:grid;gap:.1rem;line-height:1.3;min-width:0}
+.b2pvtxt b{font-size:.9rem;color:var(--hnavy)}
+.b2pvtxt small{font-size:.78rem;color:var(--muted)}
+.b2pvn{padding:.05rem .5rem;border-radius:999px;background:#F0EBFB;color:#6D4BC2;font-size:.75rem;font-weight:800}
+.b2pv:has(input:checked){border-color:#8B6FD6;background:#F5F1FD;box-shadow:0 0 0 3px #EDE7FB}
+.b2pv:has(input:checked) .b2pvn{background:#fff}
+.b2pv:focus-within{border-color:#6D4BC2}
+:root[data-theme=dark] .b2pv:has(input:checked){background:#241F38;border-color:#7C64C9;box-shadow:0 0 0 3px #2A2440}
+:root[data-theme=dark] .b2pvn,:root[data-theme=dark] .b2pv:has(input:checked) .b2pvn{background:#2A2440;color:#C4B5FD}
+.b2pvtag{display:inline-block;margin:.25rem .4rem 0 0;padding:.05rem .5rem;border-radius:999px;background:#F0EBFB;color:#6D4BC2;font-size:.72rem;font-weight:700;vertical-align:middle}
+.b2pvok{display:inline-flex;align-items:center;gap:.15rem;margin-top:.25rem;color:var(--ok);font-size:.75rem;font-weight:700;vertical-align:middle}
+.b2pvok .i{width:.9em;height:.9em}
+:root[data-theme=dark] .b2pvtag{background:#2A2440;color:#C4B5FD}
 .b2apply{width:100%;min-height:2.8rem;border:0;border-radius:12px;background:var(--hb);color:#fff;font-weight:700}
 .b2apply:hover{background:var(--hb-h)}
 :root[data-theme=dark] .b2apply,:root[data-theme=dark] .b2apply:hover{color:#0E1520}
@@ -2166,6 +2182,97 @@ html:not(.pfjs) #step-review,html:not(.pfjs) #pfback,html:not(.pfjs) #pfnext,htm
 .pvcode .pvlock{color:#fff}
 .pvcode h2{margin:.9rem 0 0}
 .pvcodeform .pvf input{max-width:12rem;font-size:1.6rem;letter-spacing:.5em;text-align:center;font-variant-numeric:tabular-nums}
+/* Create tender pages, govt style (templates/private_nit1-3.html) */
+.pvsteps .pvstepi{display:grid;grid-template-columns:1.9rem minmax(0,1fr);gap:0 .7rem;align-items:center;padding:.6rem;border-radius:12px;color:var(--ink)}
+.pvsteps .pvstepi.on{background:var(--hb-soft)}
+.pvsteps .pvstepi.on b{color:var(--hb)}
+.pvyn{border:0;padding:0;min-width:0}
+.pvyn legend{padding:0;font-size:.92rem;font-weight:700}
+.pvyn label{display:inline-flex;align-items:center;gap:.35rem;margin:.55rem 1.25rem 0 0;font-weight:600}
+.pvyn small{display:block}
+.pvcovers{display:grid;gap:.35rem;margin:.9rem 0 0;padding:0;list-style:none;font-size:.88rem}
+.pvcovers li{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;padding:.5rem .75rem;border:1px solid var(--hline);border-radius:10px;color:var(--muted)}
+.pvcovers li.on{border-color:var(--hb);background:var(--hb-soft);color:var(--ink)}
+.pvctag{padding:.1rem .5rem;border-radius:6px;background:var(--paper);font-weight:600}
+.pvboqh{margin:1.75rem 0 0;font-size:1.05rem}
+.pvboqwrap{margin:.75rem 0 0;overflow-x:auto;border:1px solid var(--hline);border-radius:14px}
+.pvboq{width:100%;min-width:32rem;border-collapse:collapse;font-size:.9rem}
+.pvboq th{padding:.55rem .6rem;background:var(--paper);text-align:left;font-size:.8rem;color:var(--faint)}
+.pvboq td{padding:.35rem .4rem;border-top:1px solid var(--hline);vertical-align:top}
+.pvboq td:first-child{width:2.5rem;padding-top:.85rem;text-align:center;color:var(--faint);font-variant-numeric:tabular-nums}
+.pvboq td:nth-child(3){width:8rem}.pvboq td:nth-child(4){width:10rem}
+.pvboq input,.pvboq select{width:100%;min-height:2.4rem;font-size:.9rem}
+.pvboq .pverr{display:block;font-size:.78rem}
+.pvboqmore{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin:.75rem 0 0}
+.pvndocs{display:grid;gap:.5rem;margin:.9rem 0 0;padding:0;list-style:none}
+.pvndocs li{display:grid;grid-template-columns:2.5rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.6rem .8rem;border:1px solid var(--hline);border-radius:12px}
+.pvndocs .pvlet{font-size:.68rem}
+.pvndocs form{margin:0}
+.pvup{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);gap:0 1rem;align-items:end;margin:.5rem 0 0}
+.pvup .pvdrop{margin:1rem 0 0}
+.pvup progress,.pvup #pvdocsaved{grid-column:1 / -1;width:100%}
+/* The govt-style notice on a private tender's page (templates/tender.html) */
+.pvn{margin:1.25rem 0 0}
+.pvnid{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .7rem;border-radius:8px;background:#0F2747;color:#fff;font-weight:800;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+:root[data-theme=dark] .pvnid{background:#1D5BA8}
+.pvn .pvgroup dl>div{grid-template-columns:15rem minmax(0,1fr)}
+.pvncov{display:grid;gap:.4rem;margin:0;padding:.75rem 1rem;list-style:none;border-top:1px solid var(--hline);font-size:.92rem}
+.pvncov ul{margin:.25rem 0 0;padding-left:1.1rem;color:var(--muted)}
+.pvn .pvboqwrap{margin:0;border:0;border-top:1px solid var(--hline);border-radius:0}
+.pvn .pvboq td{padding:.55rem .6rem}
+.pvn .pvboq td:first-child{padding-top:.55rem}
+.pvn .pvboq{min-width:0}
+.pvn .pvboq td:nth-child(3),.pvn .pvboq td:nth-child(4){width:auto}
+.pvn .pvboq td{overflow-wrap:break-word}
+@media (max-width:40rem){.pvn .pvboq td,.pvn .pvboq th{padding:.5rem .4rem}}
+.pvmain>form>section{margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--hline)}
+.pvndl{display:flex;flex-wrap:wrap;gap:.5rem;padding:.75rem 1rem;border-top:1px solid var(--hline)}
+.pvndl a{display:inline-flex;align-items:center;gap:.4rem}
+.pvnfill{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;margin:1.1rem 0 0;padding:1rem 1.1rem;border-radius:14px;background:var(--hb-soft)}
+/* Bidding on a private tender (templates/private_bid*.html) */
+.pvnote.ok{background:var(--ok-soft,#E7F6EE);border-color:transparent}
+.pvterms{margin:.75rem 0 0;padding-left:1.1rem;line-height:1.6;font-size:.92rem;color:var(--muted)}
+.pvdl{margin:.9rem 0 0;border:1px solid var(--hline);border-radius:14px;overflow:hidden}
+.pvdl>div{display:grid;grid-template-columns:13rem minmax(0,1fr);gap:1rem;padding:.6rem 1rem;font-size:.92rem}
+.pvdl>div+div{border-top:1px solid var(--hline)}
+.pvdl dt{color:var(--faint)}.pvdl dd{margin:0;overflow-wrap:anywhere}
+.pvbdocs{display:grid;gap:.5rem;margin:.9rem 0 0;padding:0;list-style:none}
+.pvbdocs li{display:grid;grid-template-columns:2.5rem minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.6rem .8rem;border:1px solid var(--hline);border-radius:12px}
+.pvbdocs li.ok{border-color:var(--ok,#1F8F55)}
+.pvbdocs .pvlet{font-size:.72rem}
+.pvbstate{display:block;overflow-wrap:anywhere}
+.pvbact{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:flex-end}
+.pvbact form{margin:0}
+.pvbfile{position:relative;cursor:pointer}
+.pvbfile input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.pvbfile:focus-within{outline:2px solid var(--hb);outline-offset:2px}
+.pvboq.pvbrate{min-width:0}
+.pvbrate td:nth-child(2) b{display:block;font-weight:600}
+.pvbrate td:nth-child(2) small{color:var(--faint)}
+.pvbrate td:nth-child(3){width:8rem}.pvbrate td:nth-child(4){width:7.5rem;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pvbrate th:nth-child(4){text-align:right}
+@media (max-width:40rem){.pvbrate thead{display:none}.pvbrate tbody,.pvbrate tfoot{display:block}.pvbrate tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem .75rem;align-items:center;padding:.7rem .8rem}.pvbrate tbody tr+tr,.pvbrate tfoot tr{border-top:1px solid var(--hline)}.pvboq.pvbrate td{display:block;width:auto;padding:0;border:0}.pvbrate tbody td:first-child{display:none}.pvbrate td:nth-child(2){grid-column:1 / -1}.pvbrate td:nth-child(3) input{max-width:10rem}.pvbrate tfoot td{padding:0;text-align:left}.pvbrate tfoot td:last-child{text-align:right}}
+.pvbrate input{width:100%;min-width:0;text-align:right;font-variant-numeric:tabular-nums}
+.pvyn input{flex:none;width:auto;margin:0}
+.pvbrate tfoot td{padding:.7rem .6rem;border-top:2px solid var(--hline);font-weight:800}
+.pvbrate tfoot td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.pvwithdraw{margin:2rem 0 0;padding:1.1rem;border:1px solid var(--hline);border-radius:14px}
+.pvwithdraw h3{margin:0}
+.pvqsec{margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--hline)}
+.pvqa{display:grid;gap:.6rem;margin:.9rem 0 0;padding:0;list-style:none}
+.pvqa li{padding:.75rem 1rem;border:1px solid var(--hline);border-radius:12px;font-size:.92rem}
+.pvqa p{margin:0 0 .35rem;overflow-wrap:anywhere}
+.pvqa small{color:var(--faint)}
+.pvqaform{margin:.75rem 0 0}
+.pvqaform .hbtn{margin-top:.5rem}
+.pvn .pvqa{margin:0;padding:.75rem 1rem;border-top:1px solid var(--hline)}
+.pvreceipt{padding:1.5rem}
+.pvrhead{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:0}
+.pvrdocs{width:100%;margin:.6rem 0 0;border-collapse:collapse;font-size:.88rem}
+.pvrdocs th{padding:.5rem;text-align:left;font-size:.78rem;color:var(--faint);background:var(--paper)}
+.pvrdocs td{padding:.5rem;border-top:1px solid var(--hline);overflow-wrap:anywhere}
+.pvdigest{display:grid;gap:.3rem;margin:1.25rem 0 0;padding:.9rem 1rem;border-radius:12px;background:var(--paper)}
+.pvdigest code{font-size:.8rem;overflow-wrap:anywhere}
 a.moreitem{text-decoration:none}
 a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
 @media (max-width:75rem){
@@ -2180,7 +2287,11 @@ a.moreitem:hover{background:var(--hb-soft);color:var(--ink)}
 @media (max-width:40rem){
   .pvhero{padding:1.25rem}
   .pvmain{padding:1.1rem 1rem}
-  .pvcols,.pvchecks.two,.pvdocs{grid-template-columns:minmax(0,1fr)}
+  .pvcols,.pvchecks.two,.pvdocs,.pvup{grid-template-columns:minmax(0,1fr)}
+  .pvn .pvgroup dl>div,.pvdl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
+  .pvbdocs li{grid-template-columns:2.5rem minmax(0,1fr)}
+  .pvbact{grid-column:1 / -1;justify-content:flex-start}
+  .pvrdocs th:nth-child(4),.pvrdocs td:nth-child(4){display:none}
   .pvgroup dl>div{grid-template-columns:minmax(0,1fr);gap:.15rem}
   .pvchecks li{grid-template-columns:1.8rem minmax(0,1fr)}
   .pvchecks li em{grid-column:2}
