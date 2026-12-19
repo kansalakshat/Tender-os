@@ -4,12 +4,13 @@ Read with its owner's written permission (December 2026): the data may be kept i
 database and shown on our site, and visitors are not sent to tenderdetail.com
 (web.py gives these tenders no "View on portal" link). robots.txt allows every crawler.
 
-GeM bids only, for now (owner's call, 19 Dec 2026). Its GeM list counts 51,040 bids
-but pages stop at 200 x 50, so 10,000 are reachable at a time, in no stated order
-(sorting needs its signed form). A listing row gives only the notice's address; the
-buyer, bid number, value, EMD and dates are on the notice page, read once per bid not
-already held. Unlike GeM itself it answers any address, not only Indian ones, so it
-needs no laptop in India.
+GeM bids only, for now (owner's call, 19 Dec 2026). Every list and search on the site
+stops at page 200 (10,000 rows), and its GeM list holds ~51,000. So the bids are found
+through its search, one closing date at a time (about 4,000 a day): "Bids Are invited
+for", the title it gives every GeM bid, found 52,188 live ones on 19 Dec 2026. A search
+row gives only the notice's address; the buyer, bid number, value, EMD and dates are on
+the notice page, read once per bid not already held. Unlike GeM itself it answers any
+address, not only Indian ones, so it needs no laptop in India.
 
 A bid we also hold from the GeM connector is stored too, but linked to that row by its
 bid number (duplicate_of), so one copy shows and the next run need not re-read it.
@@ -19,7 +20,8 @@ from __future__ import annotations
 import html
 import json
 import re
-from datetime import date, datetime
+import logging
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Iterator
 
@@ -27,13 +29,25 @@ from selectolax.parser import HTMLParser
 from sqlalchemy import select, update
 from sqlalchemy.orm import aliased
 
-from ..models import Source, Tender
+from ..models import Source, Tender, today_ist
 from ..schemas import TenderRecord
 from .base import BaseConnector
 from .listpage import iso
 
-LISTING = "/e-procurement-tender-list/gem-tender"
+log = logging.getLogger(__name__)
+
+SEARCH = "/AdvanceSearch/Indian"
 NOTICES = "/Indian-Tenders/TenderNotice/"
+PHRASE = "Bids Are invited for"
+DAYS_AHEAD = 120            # GeM bids close within weeks; empty days cost one request
+PAGE_CAP = 200              # the search stops near page 198 (about 9,900 rows)
+REACHABLE = 9_900
+# A date with no match makes the search drop its filters and count every tender it
+# has ever held (6,482,353 on 19 Dec 2026). No day has a fraction of that in GeM bids.
+NO_MATCH = 100_000
+# A date with more bids than REACHABLE is read again in these orders too. Ties (bids
+# with no value) may still hide a few on such a day; on 19 Dec 2026 one day had 10,034.
+MORE_ORDERS = ("TenderValue-D", "SubmDate")
 _NOTICE = re.compile(r'href="(/Indian-Tenders/TenderNotice/(\d+)/\w+)"')
 _DATES = ("%d %b %Y", "%b %d, %Y")       # summary rows, JSON-LD
 _UNITS = {"": 1, "lakh": 10**5, "lakhs": 10**5, "crore": 10**7, "crores": 10**7}
@@ -116,10 +130,39 @@ def notice_row(tid: str, path: str, f: dict[str, str]) -> dict | None:
 class TenderDetailConnector(BaseConnector):
     source_name = "Tender Detail"
     base_url = "https://www.tenderdetail.com"
-    paths = (LISTING, NOTICES)
+    paths = (SEARCH, NOTICES)
     license = "owner-permission"
-    rate_limit_seconds = 1.0
-    max_pages = 200             # the listing ends there; /cron/ingest lowers it
+    rate_limit_seconds = 0.5
+    max_pages = PAGE_CAP        # per closing date; /cron/ingest lowers it
+
+    def _search(self, day: date, page: int, order: str = "") -> tuple[dict[str, str], int]:
+        """One page of the search's own AJAX answer: {id: notice path}, and the
+        day's live total (sent with page 1 only, else 0)."""
+        d = day.strftime("%d/%m/%Y")
+        resp = self.request(
+            "POST", self.base_url + SEARCH, headers={"X-Requested-With": "XMLHttpRequest"},
+            data={"keyword": PHRASE, "tenderType": "2", "isstate": "1", "Page": str(page),
+                  "FilterDueDateFrom": d, "FilterDueDateTo": d, "FilterOrderBy": order})
+        resp.raise_for_status()
+        answer = resp.json()
+        return notice_links(answer.get("result") or ""), int(answer.get("lcount") or 0)
+
+    def _pages(self, day: date) -> Iterator[dict[str, str]]:
+        """Every search page of bids closing on `day`, as {id: notice path}."""
+        orders = [""]
+        for order in orders:                    # grows by MORE_ORDERS on a big day
+            for page in range(1, min(self.max_pages, PAGE_CAP) + 1):
+                links, total = self._search(day, page, order)
+                if page == 1 and not order:
+                    if total > NO_MATCH:
+                        return
+                    if total > REACHABLE:
+                        log.warning("Tender Detail: %s bids close on %s; reading it in %d"
+                                    " orders", total, day, 1 + len(MORE_ORDERS))
+                        orders.extend(MORE_ORDERS)
+                if not links:
+                    break
+                yield links
 
     def _held(self, ids) -> set[str]:
         """Which of these ids we already store: one small query per listing page."""
@@ -129,34 +172,35 @@ class TenderDetailConnector(BaseConnector):
                 .where(Source.name == self.source_name, Tender.external_ref.in_(ids))))
 
     def fetch_batch(self, since: datetime | None) -> Iterator[dict | None]:
-        """`since` is ignored: the listing gives no dates to stop at.
+        """`since` is ignored: every open bid is searched for, soonest closing first.
 
         A bid already held is not read again, so a later change to its notice (an
         extended closing date) is not picked up.
-        ponytail: a notice that is not a GeM bid (none seen on this list) is re-read
-        each run; remember such ids if they turn up.
+        ponytail: a notice the phrase finds that is not a GeM bid is re-read each run;
+        remember such ids if they turn out to be many.
         """
         self._linked = 0
         seen: set[str] = set()
-        for page in range(1, self.max_pages + 1):
-            links = notice_links(
-                self.get(self.base_url + LISTING + (f"/{page}" if page > 1 else "")).text)
-            if not links:
-                if page == 1:
-                    raise RuntimeError("Tender Detail: no tenders on the listing; has it changed?")
-                break
-            # The listing shifts between pages, so a row can show up twice.
-            fresh = {k: v for k, v in links.items() if k not in seen}
-            seen |= fresh.keys()
-            # run() commits what it holds on None. Uncommitted, those rows were lost
-            # when _held's session closed on SQLite's one shared connection.
-            yield None
-            for tid in self._held(list(fresh)):
-                del fresh[tid]
-            for tid, path in fresh.items():
-                row = notice_row(tid, path, notice_fields(self.get(self.base_url + path).text))
-                if row:
-                    yield row
+        found_any = False
+        today = today_ist()
+        for offset in range(DAYS_AHEAD):
+            day = today + timedelta(days=offset)
+            for links in self._pages(day):
+                found_any = True
+                # Results shift between pages as bids are added, so one can repeat.
+                fresh = {k: v for k, v in links.items() if k not in seen}
+                seen |= fresh.keys()
+                # run() commits what it holds on None. Uncommitted, those rows were lost
+                # when _held's session closed on SQLite's one shared connection.
+                yield None
+                for tid in self._held(list(fresh)):
+                    del fresh[tid]
+                for tid, path in fresh.items():
+                    row = notice_row(tid, path, notice_fields(self.get(self.base_url + path).text))
+                    if row:
+                        yield row
+        if not found_any:
+            raise RuntimeError("Tender Detail: the search found no GeM bids; has it changed?")
 
     def committed(self) -> None:
         """After each commit: hide each new row whose bid number the GeM connector
