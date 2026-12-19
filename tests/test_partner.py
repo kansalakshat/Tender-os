@@ -19,6 +19,8 @@ BASE = "https://partner.example"
 # The real address, if this machine has it (.env, loaded by app.db), read before the
 # fixture below swaps in BASE.
 REAL_URL = os.environ.get("PARTNER_URL", "")
+REAL_FILES_URL = os.environ.get("PARTNER_FILES_URL", "")
+FILE = "/tenderdocuments/122026/11/abc?FileName=abc.pdf"
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +45,10 @@ def notice(rows, kind="Gem"):
     ld = ('<script type="application/ld+json">{"@type": "Dataset", "additionalProperty":'
           ' [{"name": "Tender Category", "value": "Goods"}]}</script>')
     docs = ('<div class="docs-list"><div class="doc-meta"><h4>bid.pdf</h4></div>'
-            '<div class="doc-meta"><h4>boq.xlsx</h4></div></div>')
+            '<div class="doc-meta"><h4>boq.xlsx</h4></div></div>'
+            f"<script>var files = [];files.push('https://files.example{FILE}');"
+            "files.push('https://files.example/tenderdocuments/122026/11/abc?FileName=boq.xlsx');"
+            "</script>")
     return (f'{cells}<div class="ks-cell"><div class="ks-lbl">Tender Type</div>'
             f'<div class="ks-val green"> <span>{kind}</span> </div></div>{overview}{ld}{docs}')
 
@@ -144,6 +149,7 @@ def test_stores_gem_bids_links_our_own_and_never_links_out(session_factory, monk
         assert facts["Bid type"] == "Reverse Auction" and facts["Bids opened at"] == "22 Dec 2099"
         assert facts["EMD exemption"] == "Available" and facts["Document fee"] == "Rs 1,865"
         assert facts["Attached documents"] == "bid.pdf, boq.xlsx"
+        assert t.raw_payload["files"][0] == FILE and len(t.raw_payload["files"]) == 2
         assert db.query(Tender).filter_by(external_ref="2").count() == 0   # not GeM
         assert db.query(Tender).filter_by(external_ref="4").one().duplicate_of == own_id
         bare = db.query(Tender).filter_by(external_ref="5").one()
@@ -195,9 +201,61 @@ def test_eases_off_when_the_site_answers_slowly(monkeypatch):
 def test_the_partner_is_named_nowhere_in_the_repository():
     """Its contract keeps it unnamed: the address lives only in PARTNER_URL (a
     secret, in .env here). Checked against every tracked file, when it is set."""
-    host = REAL_URL.split("//")[-1].split("/")[0].removeprefix("www.")
-    if not host:
+    hosts = [u.split("//")[-1].split("/")[0].removeprefix("www.")
+             for u in (REAL_URL, REAL_FILES_URL) if u]
+    if not hosts:
         pytest.skip("PARTNER_URL is not set here")
-    word = host.split(".")[0]
-    hits = subprocess.run(["git", "grep", "-il", word], capture_output=True, text=True).stdout
-    assert hits == ""
+    for host in hosts:
+        word = host.split(".")[0]
+        hits = subprocess.run(["git", "grep", "-il", word], capture_output=True, text=True).stdout
+        assert hits == "", host
+
+
+def test_bid_document_is_served_from_our_site(session_factory, monkeypatch):
+    """A partner bid's own PDF downloads through /t/<id>/document, for signed-in
+    visitors only; the file server's address is never on the page."""
+    from app import web
+    from app.api import app, get_db
+    monkeypatch.setenv("PARTNER_FILES_URL", "https://files.example")
+    monkeypatch.setenv("CONTACT_EMAIL", "ops@tenders.test")
+    fetched = []
+
+    def files(req):
+        fetched.append(str(req.url))
+        if req.url.params.get("FileName") == "html.pdf":
+            return httpx.Response(200, text="<html>form</html>")
+        return httpx.Response(200, content=b"%PDF-1.4 bid")
+    monkeypatch.setattr(web, "_files_client", httpx.Client(transport=httpx.MockTransport(files)))
+
+    with session_factory() as db:
+        td = Source(name="GeM Partner", base_url=BASE, license="owner-permission")
+        db.add(td); db.flush()
+        rows = [Tender(source_id=td.id, external_ref=str(i), title=f"Bid {i}", source_url="u",
+                       deadline=today_ist() + timedelta(days=5),
+                       raw_payload={"reference_no": "GEM/2026/B/8378763", "files": f})
+                for i, f in enumerate(([FILE], ["https://evil.example/x"],
+                                       ["/tenderdocuments/1/2?FileName=html.pdf"]))]
+        db.add_all(rows); db.commit()
+        good, evil, html_file = (r.id for r in rows)
+
+    app.dependency_overrides[get_db] = lambda: session_factory()
+    try:
+        client = TestClient(app)
+        page = client.get(f"/t/{good}").text
+        assert f"/t/{good}/document" not in page and "Sign in to download" in page
+        assert client.get(f"/t/{good}/document", follow_redirects=False).status_code == 303
+        client.post("/auth/signup", json={"email": "pdf@example.invalid",
+                                          "password": "coconut-husk-2026"})
+        page = client.get(f"/t/{good}").text
+        pdf = client.get(f"/t/{good}/document")
+        bad = client.get(f"/t/{evil}/document")
+        not_pdf = client.get(f"/t/{html_file}/document")
+    finally:
+        app.dependency_overrides.clear()
+    assert f'href="/t/{good}/document"' in page and "files.example" not in page
+    assert pdf.status_code == 200 and pdf.content == b"%PDF-1.4 bid"
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert 'filename="GEM_2026_B_8378763.pdf"' in pdf.headers["content-disposition"]
+    assert fetched[0] == "https://files.example" + FILE
+    assert bad.status_code == 404 and not any("evil" in u for u in fetched)
+    assert not_pdf.status_code == 502
