@@ -15,6 +15,11 @@ any address, not only Indian ones, so it needs no laptop in India.
 
 A bid we also hold from the GeM connector is stored too, but linked to that row by its
 bid number (duplicate_of), so one copy shows and the next run need not re-read it.
+
+The page's download buttons open a contact form, but its own script lists every
+attachment's direct address. Only their paths are stored ("files"); the file server's
+address is a secret too (PARTNER_FILES_URL). The first is GeM's own bid document, which
+web.py serves to signed-in visitors from our site at /t/<id>/document.
 """
 from __future__ import annotations
 
@@ -60,8 +65,12 @@ WORKERS = 2
 SLOW = 5.0
 SLOWEST = 5.0
 # Bumped when notice_row() saves more: a stored row from an older version is read again.
+# Not bumped for "files" (Dec 2026): a re-read of every held bid would not fit beside the
+# daily run's backlog, so only bids read since then carry their files.
 FIELDS = 2
 _NOTICE = re.compile(r'href="(/Indian-Tenders/TenderNotice/(\d+)/\w+)"')
+# "files.push('https://<file server>/tenderdocuments/122026/11/<id>?FileName=x.pdf')"
+_FILES = re.compile(r"files\.push\('https://[^/']+(/tenderdocuments/[^'\s]+)'\)")
 _DATES = ("%d %b %Y", "%b %d, %Y")       # summary rows, JSON-LD
 _UNITS = {"": 1, "lakh": 10**5, "lakhs": 10**5, "crore": 10**7, "crores": 10**7}
 
@@ -100,7 +109,7 @@ def notice_fields(page: str) -> dict[str, str]:
     (which alone says "Tender Type"), the overview box (quantity, bidding type, EMD
     exemption), then the page's JSON-LD for what a page without the summary (about one
     in seven) still has: title, dates, place and, as "ld:..." keys, the category.
-    "_documents" is the attached files' names, one a line."""
+    "_documents" is the attached files' names, "_files" their paths, one a line."""
     tree = HTMLParser(page)
     out: dict[str, str] = {}
     for box, lbl, val in ((".ai-sum-row", ".ai-sum-lbl", ".ai-sum-val"),
@@ -125,6 +134,7 @@ def notice_fields(page: str) -> dict[str, str]:
             out.setdefault("ld:" + prop["name"], " ".join(html.unescape(prop["value"]).split()))
     out["_documents"] = "\n".join(
         n.text(strip=True) for n in tree.css(".docs-list .doc-meta h4") if n.text(strip=True))
+    out["_files"] = "\n".join(_FILES.findall(page))
     return out
 
 
@@ -162,6 +172,8 @@ def notice_row(tid: str, path: str, f: dict[str, str]) -> dict | None:
         "doc_fee": (int(fee) if fee == int(fee) else float(fee)) if fee else None,
         "category": f.get("ld:Tender Category") or None,
         "documents": [d for d in f.get("_documents", "").split("\n") if d],
+        # Paths on the file server, in the page's order: the first is the bid document.
+        "files": [p for p in f.get("_files", "").split("\n") if p],
         "v": FIELDS,
     }
 

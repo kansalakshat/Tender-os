@@ -28,12 +28,14 @@ from urllib.parse import parse_qs, quote, urlencode
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+                               Response)
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup, escape
 from sqlalchemy import case, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
+from .compliance import user_agent
 from .connectors import REGISTRY
 from . import admin as admin_data
 from . import activity, adminjobs, cppp_relay, oauth, security
@@ -1317,10 +1319,71 @@ def _document_for(db: Session, t: Tender) -> tuple[str, str] | None:
             Tender.document_url.is_not(None),
         ).limit(1)
     ).scalars().first()
-    if twins is None or not _web_link(twins.document_url):
+    if twins is not None and _web_link(twins.document_url):
+        src = sources(db).get(twins.source_id)
+        return twins.document_url, (src.name if src else "another portal")
+    # A GeM partner bid with no GeM twin: its bid document, served from our site.
+    if _partner_file(t.raw_payload):
+        return f"/t/{t.id}/document", "GeM"
+    return None
+
+
+# Vercel answers with at most 4.5 MB; GeM bid documents are ~0.1-2 MB.
+PARTNER_FILE_MAX = 4 * 1024 * 1024
+# One per process, reused (connections pooled). Redirects are not followed: the
+# address is ours to build, and a redirect could lead anywhere.
+_files_client = httpx.Client(timeout=30, follow_redirects=False)
+
+
+def _partner_file(raw) -> str | None:
+    """The full address of a GeM partner bid's own document, or None.
+
+    The paths come from a scraped page, so only ones under /tenderdocuments/ are
+    used, always on the file server named by PARTNER_FILES_URL (a secret)."""
+    base = os.environ.get("PARTNER_FILES_URL", "").rstrip("/")
+    files = raw.get("files") if isinstance(raw, dict) else None
+    if not base or not files or not isinstance(files[0], str):
         return None
-    src = sources(db).get(twins.source_id)
-    return twins.document_url, (src.name if src else "another portal")
+    path = files[0]
+    if not path.startswith("/tenderdocuments/") or ".." in path or "@" in path:
+        return None
+    return base + path
+
+
+@router.get("/t/{tender_id}/document")
+def tender_document(tender_id: int, db: Session = Depends(get_db),
+                    user: User | None = Depends(current_user)) -> Response:
+    """A GeM partner bid's document, fetched and passed through. Visitors stay on
+    our site and never see the partner's address. Signed-in only, as on the page."""
+    if user is None:
+        return RedirectResponse("/login?" + urlencode({"next": f"/t/{tender_id}"}), 303)
+    security.enforce(db, f"doc:{user.id}", 60, 3600,
+                     "Too many downloads in an hour. Please try again later.")
+    raw = db.scalar(select(Tender.raw_payload).where(Tender.id == tender_id))
+    url = _partner_file(raw)
+    if url is None:
+        raise HTTPException(status_code=404, detail="No document for this tender.")
+    body = bytearray()
+    try:
+        with _files_client.stream("GET", url, headers={"User-Agent": user_agent()}) as resp:
+            if resp.status_code == 200:
+                for chunk in resp.iter_bytes():
+                    body += chunk
+                    if len(body) > PARTNER_FILE_MAX:
+                        break
+            status = resp.status_code
+    except (httpx.HTTPError, RuntimeError) as exc:    # RuntimeError: CONTACT_EMAIL unset
+        log.warning("partner document for tender %s: %s", tender_id, exc)
+        status = 0
+    if status != 200 or len(body) > PARTNER_FILE_MAX or not body.startswith(b"%PDF"):
+        log.warning("partner document for tender %s: status %s, %d bytes",
+                    tender_id, status, len(body))
+        raise HTTPException(status_code=502,
+                            detail="The document could not be fetched just now. Please try again shortly.")
+    ref = re.sub(r"[^A-Za-z0-9-]+", "_", str(raw.get("reference_no") or f"tender-{tender_id}"))
+    return Response(bytes(body), media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{ref}.pdf"',
+        "Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/t/{tender_id}", response_class=HTMLResponse)
