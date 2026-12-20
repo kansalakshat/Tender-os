@@ -65,7 +65,9 @@ WORKERS = 2
 SLOW = 5.0
 SLOWEST = 5.0
 # Bumped when notice_row() saves more: a stored row from an older version is read again.
-FIELDS = 3
+# Not bumped for "files" (Dec 2026): a re-read of every held bid would not fit beside the
+# daily run's backlog, so only bids read since then carry their files.
+FIELDS = 2
 _NOTICE = re.compile(r'href="(/Indian-Tenders/TenderNotice/(\d+)/\w+)"')
 # "files.push('https://<file server>/tenderdocuments/122026/11/<id>?FileName=x.pdf')"
 _FILES = re.compile(r"files\.push\('https://[^/']+(/tenderdocuments/[^'\s]+)'\)")
