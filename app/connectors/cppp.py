@@ -144,7 +144,9 @@ class CPPPConnector(BaseConnector):
     def _open_list(self, page) -> int:
         """Open the 14-day tab and return the portal's own count for it."""
         page.goto(LISTING_URL, wait_until="domcontentloaded", timeout=60_000)
-        page.wait_for_function(_VISIBLE_COUNT, timeout=60_000)
+        # Wait for the app, not for a count: the page opens on "Closing Today", which
+        # is 0 on a Sunday or holiday, and waiting for it above 0 timed out every run.
+        page.get_by_text(_TAB, exact=True).wait_for(timeout=60_000)
         # Waited for, or the count read next could still be Closing Today's.
         with page.expect_response(_LIST_RESPONSE, timeout=120_000):
             page.get_by_text(_TAB, exact=True).click()
