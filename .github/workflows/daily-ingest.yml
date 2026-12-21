@@ -17,10 +17,9 @@ name: daily-ingest
 
 on:
   schedule:
-    # 03:00 UTC / 08:30 IST. Deliberately not 01:00 UTC, which is when Vercel's
-    # own /cron/ingest runs CPPP -- two crawls of the same listing at once earns
-    # a rate limit and gains nothing.
-    - cron: "0 3 * * *"
+    # 21:30 UTC / 03:00 IST. GitHub starts scheduled jobs late, this one by about six
+    # hours every day from 17 to 21 Dec 2026, so new tenders arrive in the morning.
+    - cron: "30 21 * * *"
   workflow_dispatch:      # so a missed day can be made up without waiting
 
 # Read-only token: these jobs only check out code and talk to the database.
