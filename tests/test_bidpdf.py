@@ -124,3 +124,31 @@ def test_emd_detail_says_required_no_and_the_value_disclaimer_is_not_a_value():
                                    "Estimated Bid Value 250000"]))
     assert paid["emd_amount"] == 18000 and "emd_required" not in paid
     assert paid["estimated_value"] == 250000
+
+
+def test_pdfs_are_read_from_several_threads_without_crashing():
+    """pdfium is not thread-safe: two threads in it at once killed the daily fetch
+    with a segmentation fault (21 Dec 2026). In a child process, as a crash there
+    would take the test run with it."""
+    import subprocess
+    import sys
+    code = """
+import sys, time
+sys.path[:0] = [".", "tests"]
+from concurrent.futures import ThreadPoolExecutor
+from pdfmaker import make_pdf
+from app.bidpdf import is_wrong_document, parse_bid_pdf
+from app.extract import pdf_text
+data = make_pdf(["GEM/2026/B/1 Bid Details"] + [f"line {i}" for i in range(60)])
+end = time.time() + 3
+def work(_):
+    while time.time() < end:
+        assert not is_wrong_document(data, "GEM/2026/B/1")
+        assert "line 59" in pdf_text(data)
+        parse_bid_pdf(data)
+with ThreadPoolExecutor(4) as pool:
+    list(pool.map(work, range(4)))
+print("fine")
+"""
+    got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert got.returncode == 0 and "fine" in got.stdout, got.stderr[-600:]
