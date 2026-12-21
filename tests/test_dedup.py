@@ -330,3 +330,20 @@ def test_no_transaction_is_held_open_while_comparing(db, monkeypatch):
     monkeypatch.setattr(dedup, "_candidates", watch)
     assert link_duplicates(db) == 1
     assert seen and not any(seen), "a transaction was open during the comparison"
+
+
+def test_one_sources_own_rows_are_never_gathered_as_candidates(session_factory):
+    """44,000 bids from one source, all titled "Bids Are invited for ...", were each
+    gathered as candidates for every other one only to be skipped: three hours on
+    20 Dec 2026 without finishing. The twin under a slightly different buyer name
+    must still be found."""
+    from app.dedup import ORG_THRESHOLD, _alike, _bucketed, _candidates, _canon
+    with session_factory() as db:
+        a, b = two_sources(db)
+        rows = [make(db, a, f"A{n}", f"Bids Are invited for item {n}") for n in range(50)]
+        twin = make(db, b, "B1", "Bids Are invited for item 7", org="Central Public Works Dept")
+        other = make(db, b, "B2", "Bids Are invited for item 7", org="Indian Railways")
+        buckets = _bucketed([*rows, twin, other])
+        buyers = [n for n in {_canon(r.organization) for r in (rows[0], twin, other)}
+                  if _alike(_canon(rows[7].organization), n, ORG_THRESHOLD)]
+        assert [r.id for r in _candidates(rows[7], buckets, buyers)] == [twin.id]
