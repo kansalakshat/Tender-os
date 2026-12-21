@@ -400,7 +400,7 @@ M new`). `python -m app.gem_pace` prints GeM's answers and drops by the hour. Fi
 
 | Job | When | Does |
 |---|---|---|
-| `daily-ingest.yml` | 03:00 UTC | `run_prod_worker.py --once` without GeM (its hosts refuse GitHub runners) or any source that needs a browser |
+| `daily-ingest.yml` | 21:30 UTC (03:00 IST; GitHub starts it hours late) | `run_prod_worker.py --once` without GeM (its hosts refuse GitHub runners) or any source that needs a browser |
 | `purge.yml` | 00:15, 12:15 UTC | `tenders purge --days 0 --yes` |
 | `keep-warm.yml` | every 5 min | hits `/healthz` so the first visitor does not wait for a cold start |
 | `neon-usage.yml` | 10:00 IST | emails if Neon refuses connections or a limit is mostly spent |
