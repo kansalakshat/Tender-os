@@ -31,8 +31,10 @@ import json
 import logging
 import os
 import re
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Iterator
@@ -63,15 +65,18 @@ NO_MATCH = 100_000
 # A date with more bids than REACHABLE is read again in these orders too. Ties (bids
 # with no value) may still hide a few on such a day; on 19 Dec 2026 one day had 10,034.
 MORE_ORDERS = ("TenderValue-D", "SubmDate")
-# Bids read at once. Each is a notice page and a PDF, and two at a time managed 1.3 requests
-# a second (21 Dec 2026); the shared pace (rate_limit_seconds) still caps them together.
-WORKERS = 4
-# An answer slower than this (retries included, our own waiting for the pace not) means
-# the site is busy: the pace doubles for the rest of the run, up to SLOWEST seconds
-# between requests. Counting the wait made a slowed run slow itself to SLOWEST while
-# the site answered in 0.2 s (21 Dec 2026: 336 new bids in two hours).
+# Bids read at once, each a notice page and a PDF. The shared pace (rate_limit_seconds)
+# caps them together, so more workers only fill it, never exceed it.
+WORKERS = 8
+# Bids found but not read yet. The search goes on meanwhile, up to this many ahead.
+AHEAD = 100
+# An answer slower than this (retries included, our own waiting for the pace not), or a
+# refused or dropped one, means the site is busy: the wait between requests doubles, up to
+# SLOWEST seconds. RECOVER good answers in a row halve it again, never below the usual
+# pace. It used to stay slow for the rest of the run: 9 bids a minute on 21 Dec 2026.
 SLOW = 5.0
 SLOWEST = 5.0
+RECOVER = 50
 # Bumped when notice_row() saves more: a stored row from an older version is read again.
 # Not bumped for "files" (Dec 2026): a re-read of every held bid would not fit beside the
 # daily run's backlog, so only bids read since then carry their files.
@@ -215,20 +220,53 @@ class PartnerConnector(BaseConnector):
     base_url = os.environ.get("PARTNER_URL", "").rstrip("/")
     paths = (SEARCH, NOTICES)
     license = "owner-permission"
-    rate_limit_seconds = 0.4           # at most 2.5 requests a second, all workers together
+    # At most 4 requests a second, all workers together. The owner's target (21 Dec 2026) is
+    # 10,000 bids in two hours: 20,000 requests and 1,500 searches take 90 minutes at this.
+    rate_limit_seconds = 0.25
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._easing = threading.Lock()
+        self._eased_at = 0.0            # when the pace was last slowed
+        self._usual: float | None = None    # the pace to return to, while slowed
+        self._good = 0                  # good answers in a row, while slowed
 
     def request(self, method: str, url: str, **kwargs):
-        """BaseConnector.request, easing off for good once the site answers slowly."""
+        """BaseConnector.request, easing off while the site is busy."""
+        self._waited.busy = False
         started = time.monotonic()
         waited = getattr(self._waited, "total", 0.0)
         try:
             return super().request(method, url, **kwargs)
         finally:
             took = time.monotonic() - started - (getattr(self._waited, "total", 0.0) - waited)
-            if took > SLOW and self.rate_limit_seconds < SLOWEST:
+            self._ease(started, took > SLOW or self._waited.busy)
+
+    def _ease(self, started: float, busy: bool) -> None:
+        with self._easing:
+            if busy:
+                self._good = 0
+                # Requests already under way when the pace was slowed are the same busy
+                # moment: counted again, one hiccup would take the pace to SLOWEST.
+                if started < self._eased_at or self.rate_limit_seconds >= SLOWEST:
+                    return
+                if self._usual is None:
+                    self._usual = self.rate_limit_seconds
                 self.rate_limit_seconds = min(self.rate_limit_seconds * 2, SLOWEST)
-                log.warning("%s: slow answer; now %.1f s between requests",
-                            self.source_name, self.rate_limit_seconds)
+                self._eased_at = time.monotonic()
+            elif self._usual is None:
+                return
+            else:
+                self._good += 1
+                if self._good < RECOVER:
+                    return
+                self._good = 0
+                self.rate_limit_seconds = max(self.rate_limit_seconds / 2, self._usual)
+                if self.rate_limit_seconds == self._usual:
+                    self._usual = None
+            log.warning("%s: %s; now %.2f s between requests", self.source_name,
+                        "slow answer" if busy else "answering well", self.rate_limit_seconds)
+
     max_pages = PAGE_CAP        # per closing date; /cron/ingest lowers it
 
     def _read_notice(self, tid: str, path: str) -> dict | None:
@@ -332,22 +370,32 @@ class PartnerConnector(BaseConnector):
         seen: set[str] = set()
         found_any = False
         today = today_ist()
-        for offset in (*range(1, DAYS_AHEAD), 0):
-            day = today + timedelta(days=offset)
-            for links in self._pages(day):
-                found_any = True
-                # Results shift between pages as bids are added, so one can repeat.
-                fresh = {k: v for k, v in links.items() if k not in seen}
-                seen |= fresh.keys()
-                # run() commits what it holds on None. Uncommitted, those rows were lost
-                # when _held's session closed on SQLite's one shared connection.
-                yield None
-                for tid in self._held(list(fresh)):
-                    del fresh[tid]
-                with ThreadPoolExecutor(WORKERS) as pool:
-                    for row in pool.map(lambda item: self._read_notice(*item), fresh.items()):
-                        if row:
+        # Bids are read while the search goes on: one search page at a time, with nothing
+        # read meanwhile, cost about a second for each of 1,500 pages.
+        reading: deque[Future] = deque()
+        pool = ThreadPoolExecutor(WORKERS)
+        try:
+            for offset in (*range(1, DAYS_AHEAD), 0):
+                day = today + timedelta(days=offset)
+                for links in self._pages(day):
+                    found_any = True
+                    # Results shift between pages as bids are added, so one can repeat.
+                    fresh = {k: v for k, v in links.items() if k not in seen}
+                    seen |= fresh.keys()
+                    # run() commits what it holds on None. Uncommitted, those rows were lost
+                    # when _held's session closed on SQLite's one shared connection.
+                    yield None
+                    for tid in self._held(list(fresh)):
+                        del fresh[tid]
+                    reading.extend(pool.submit(self._read_notice, *item) for item in fresh.items())
+                    while reading and (len(reading) > AHEAD or reading[0].done()):
+                        if row := reading.popleft().result():
                             yield row
+            while reading:
+                if row := reading.popleft().result():
+                    yield row
+        finally:                        # also when run() stops at its deadline
+            pool.shutdown(cancel_futures=True)
         if not found_any:
             raise RuntimeError(f"{self.source_name}: the search found no GeM bids; has it changed?")
 
