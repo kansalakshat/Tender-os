@@ -64,3 +64,26 @@ def test_only_tenders_still_open_for_bids_are_kept():
 
 def test_points_back_at_the_listing_the_row_came_from(cppp):
     assert cppp.normalize(parse_row(ROW)).source_url.endswith("/cppp/#/tendersClosingToday")
+
+
+def test_closing_todays_rows_are_not_taken_for_the_14_day_list():
+    """On 21 Dec 2026 the 35 rows closing that day were read as the list, and all dropped."""
+    from app.connectors.cppp import _LIST_SHOWN
+    sync_api = pytest.importorskip("playwright.sync_api")
+
+    def table(*closing):
+        rows = "".join(f"<tr><td>1</td><td>01-12-2026 09:00 AM</td><td>{c}</td></tr>" for c in closing)
+        return f"<table><tbody>{rows}</tbody></table>"
+    with sync_api.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True)
+        except sync_api.Error:
+            pytest.skip("no browser installed")
+        page = browser.new_page()
+        shown = []
+        for html in (table("21-12-2026 06:00 PM", "21-12-2026 05:00 PM"), "",
+                     table("31-12-2026 05:00 PM", "21-12-2026 05:00 PM")):
+            page.set_content(html)
+            shown.append(page.evaluate(_LIST_SHOWN, "21-12-2026"))
+        browser.close()
+    assert shown == [False, False, True]
