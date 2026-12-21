@@ -15,6 +15,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
+from functools import lru_cache
 from types import SimpleNamespace
 
 from sqlalchemy import select, update
@@ -38,6 +39,7 @@ _NOISE = re.compile(
 )
 
 
+@lru_cache(maxsize=200_000)          # each text is compared many times in a run
 def _canon(text: str | None) -> str:
     text = _NOISE.sub(" ", (text or "").lower())
     return " ".join(re.sub(r"[^a-z0-9 ]+", " ", text).split())
@@ -48,6 +50,19 @@ def similarity(a: str | None, b: str | None) -> float:
     if not ca or not cb:
         return 0.0
     return SequenceMatcher(None, ca, cb).ratio()
+
+
+def _alike(ca: str, cb: str, threshold: float) -> bool:
+    """similarity() >= threshold for two _canon()ed texts, but the ratio itself (slow)
+    is worked out only when the lengths, and then the letters, leave that possible."""
+    if not ca or not cb:
+        return False
+    if ca == cb:
+        return True
+    if 2 * min(len(ca), len(cb)) / (len(ca) + len(cb)) < threshold:
+        return False
+    m = SequenceMatcher(None, ca, cb)
+    return m.quick_ratio() >= threshold and m.ratio() >= threshold
 
 
 def values_match(a: Decimal | None, b: Decimal | None) -> bool:
@@ -67,8 +82,8 @@ def deadlines_match(a: date | None, b: date | None) -> bool:
 
 def is_duplicate(a: Tender, b: Tender) -> bool:
     return (
-        similarity(a.title, b.title) >= TITLE_THRESHOLD
-        and similarity(a.organization, b.organization) >= ORG_THRESHOLD
+        _alike(_canon(a.title), _canon(b.title), TITLE_THRESHOLD)
+        and _alike(_canon(a.organization), _canon(b.organization), ORG_THRESHOLD)
         and values_match(a.estimated_value, b.estimated_value)
         and deadlines_match(a.deadline, b.deadline)
     )
@@ -104,56 +119,36 @@ def _root(row: Tender, by_id: dict[int, Tender]) -> int:
     return row.id
 
 
-# Titles at or above TITLE_THRESHOLD necessarily share words, so a row only has
-# to be compared with rows that share one. Without this the scan is every pair in
-# a deadline bucket: at 26,330 rows in the window that is ~65 million
-# SequenceMatcher calls, which timed out at fifteen minutes and left the
-# scheduled dedup job unable to finish.
+# Duplicates need alike buyers, and there are few buyers (1,789 names across 52,000
+# open tenders in Dec 2026), so rows are filed by deadline and buyer, and a row meets
+# only rows of buyers alike to its own. Filed by title word instead, a run gathered
+# most of 44,000 bids from one source ("Bids Are invited for ...") for every row and
+# had not finished after three hours (20 Dec 2026).
 #
-# This narrows the candidate set only. Any pair the old scan would have linked is
-# still compared, because a pair sharing no word cannot reach 0.88.
-_INDEX_CACHE: dict[int, dict[str, list[Tender]]] = {}
+# This narrows the candidate set only: every pair it leaves out fails is_duplicate().
+Buckets = dict[date | None, dict[str, list[Tender]]]
 
 
-def _tokens(row: Tender) -> set[str]:
-    return set(_canon(row.title).split())
+def _bucketed(rows: list[Tender]) -> Buckets:
+    """deadline -> buyer (canonical name) -> rows."""
+    buckets: Buckets = {}
+    for row in rows:
+        buckets.setdefault(row.deadline, {}).setdefault(_canon(row.organization), []).append(row)
+    return buckets
 
 
-def _index(bucket: list[Tender]) -> dict[str, list[Tender]]:
-    """word -> rows in this bucket containing it. Built once per bucket."""
-    key = id(bucket)
-    hit = _INDEX_CACHE.get(key)
-    if hit is not None:
-        return hit
-    idx: dict[str, list[Tender]] = {}
-    for row in bucket:
-        for tok in _tokens(row):
-            idx.setdefault(tok, []).append(row)
-    _INDEX_CACHE[key] = idx
-    return idx
-
-
-def _candidates(row: Tender, buckets: dict[object, list[Tender]],
-                undated: list[Tender]) -> list[Tender]:
-    """Rows worth comparing with `row`: deadline within DEADLINE_SLACK, sharing a word."""
+def _candidates(row: Tender, buckets: Buckets, buyers: list[str]) -> list[Tender]:
+    """Rows worth comparing with `row`: another source (one source's own repeats are
+    handled by the (source_id, external_ref) unique key), deadline within
+    DEADLINE_SLACK, and one of `buyers`, the names alike to its own."""
     if row.deadline is None:
         near = list(buckets.values())   # undated pairs with any deadline
     else:
-        near = [buckets.get(row.deadline + timedelta(days=d), [])
-                for d in range(-DEADLINE_SLACK.days, DEADLINE_SLACK.days + 1)] + [undated]
-    pool: list[Tender] = []
-    seen: set[int] = set()
-    words = _tokens(row)
-    for bucket in near:
-        if not bucket:
-            continue
-        idx = _index(bucket)
-        for tok in words:
-            for other in idx.get(tok, ()):
-                if other.id not in seen:
-                    seen.add(other.id)
-                    pool.append(other)
-    return pool
+        near = [buckets.get(row.deadline + timedelta(days=d), {})
+                for d in range(-DEADLINE_SLACK.days, DEADLINE_SLACK.days + 1)]
+        near.append(buckets.get(None, {}))   # no deadline can pair with any
+    return [other for bucket in near for buyer in buyers for other in bucket.get(buyer, ())
+            if other.source_id != row.source_id]
 
 
 # Only what is_duplicate() and survivor() read. survivor() only asks whether
@@ -269,16 +264,14 @@ def link_duplicates(db: Session | None = None, window_days: int = 120,
     row is compared with every row; two rows unchanged since the last run are not
     compared again, as they already were.
 
-    ponytail: O(n^2) within a deadline bucket. Buckets keep that tolerable at the
-    tens-of-thousands scale we are at; if it stops being tolerable, block on a
-    trigram index or a title MinHash instead of widening the loop.
+    ponytail: O(n^2) within a buyer and deadline, and in the number of buyers. If that
+    stops being tolerable, block on a trigram index or a title MinHash instead.
     """
     own_session = db is None
     db = db or SessionLocal()
     cache_path = cache_path or os.getenv("DEDUP_CACHE") or None
     linked = 0
     try:
-        _INDEX_CACHE.clear()
         cutoff = today_ist() - timedelta(days=window_days)
         rows, stamp, fresh, built = _load(db, cutoff, cache_path)
         # The rows are plain copies, so the read's transaction can end here.
@@ -286,12 +279,9 @@ def link_duplicates(db: Session | None = None, window_days: int = 120,
         # closed it (IdleInTransactionSessionTimeout) and the final write failed.
         db.rollback()
 
-        buckets: dict[object, list] = {}
-        for row in rows:
-            buckets.setdefault(row.deadline, []).append(row)
-
-        # A row with no deadline can pair with any bucket, so it is always a candidate.
-        undated = buckets.get(None, [])
+        buckets = _bucketed(rows)
+        names = sorted({name for bucket in buckets.values() for name in bucket})
+        alike: dict[str, list[str]] = {}         # buyer -> buyers alike to it
         for n, row in enumerate(rows):
             if n % 500 == 0:
                 activity.beat("dedup", f"{n:,} of {len(rows):,} tenders compared")
@@ -304,12 +294,10 @@ def link_duplicates(db: Session | None = None, window_days: int = 120,
                 continue
             if row.duplicate_of is not None:
                 continue  # already hidden by an earlier pairing
-            candidates = _candidates(row, buckets, undated)
-            for other in candidates:
-                # same-source repeats are already handled by the
-                # (source_id, external_ref) unique key.
-                if other.id == row.id or other.source_id == row.source_id:
-                    continue
+            buyer = _canon(row.organization)
+            if buyer not in alike:
+                alike[buyer] = [n for n in names if _alike(buyer, n, ORG_THRESHOLD)]
+            for other in _candidates(row, buckets, alike[buyer]):
                 if other.duplicate_of is not None:
                     continue
                 if is_duplicate(row, other):
