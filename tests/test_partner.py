@@ -3,6 +3,7 @@ no link back to the site."""
 import json
 import os
 import subprocess
+import time
 from datetime import timedelta
 from urllib.parse import parse_qs
 
@@ -196,6 +197,33 @@ def test_eases_off_when_the_site_answers_slowly(monkeypatch):
     conn.get(BASE + "/robots.txt")
     conn.get(BASE + "/robots.txt")
     assert conn.rate_limit_seconds == 0.03                 # never past SLOWEST
+
+
+def test_the_pace_recovers_once_the_site_answers_well(monkeypatch):
+    """Three slow answers held the whole run of 21 Dec 2026 at 9 bids a minute."""
+    monkeypatch.setattr(partner, "RECOVER", 3)
+    codes = [503, 200] + [200] * 20
+    conn = PartnerConnector(session_factory=None, client=httpx.Client(
+        transport=httpx.MockTransport(lambda req: httpx.Response(codes.pop(0)))))
+    conn.rate_limit_seconds = 0.01
+    conn.get(BASE + "/a")                                  # refused once, then answered
+    assert conn.rate_limit_seconds == 0.02
+    for _ in range(2):
+        conn.get(BASE + "/a")
+    assert conn.rate_limit_seconds == 0.02                 # not yet
+    for _ in range(7):
+        conn.get(BASE + "/a")
+    assert conn.rate_limit_seconds == 0.01                 # back, and never faster
+
+
+def test_one_busy_moment_slows_the_pace_once():
+    conn = PartnerConnector(session_factory=None, client=site([]))
+    before = time.monotonic()
+    for _ in range(8):                                     # eight requests under way together
+        conn._ease(before, busy=True)
+    assert conn.rate_limit_seconds == 0.5
+    conn._ease(time.monotonic(), busy=True)                # a later one is a new sign
+    assert conn.rate_limit_seconds == 1.0
 
 
 def test_one_unreachable_notice_does_not_end_the_run(monkeypatch):

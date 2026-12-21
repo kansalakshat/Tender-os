@@ -170,11 +170,13 @@ class BaseConnector(ABC):
                 raise
             except httpx.HTTPError as exc:
                 last_exc = exc
+                self._waited.busy = True       # partner.py eases off on this
                 log.warning("%s: %s (attempt %d)", self.source_name, exc, attempt + 1)
             else:
                 # 429/5xx are the site telling us to slow down. We slow down; we do
                 # not rotate proxies or otherwise evade the limit (rule #3).
                 if resp.status_code == 429 or resp.status_code >= 500:
+                    self._waited.busy = True
                     last_exc = httpx.HTTPStatusError(
                         f"HTTP {resp.status_code}", request=resp.request, response=resp
                     )
