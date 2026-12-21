@@ -18,8 +18,11 @@ bid number (duplicate_of), so one copy shows and the next run need not re-read i
 
 The page's download buttons open a contact form, but its own script lists every
 attachment's direct address. Only their paths are stored ("files"); the file server's
-address is a secret too (PARTNER_FILES_URL). The first is GeM's own bid document, which
-web.py serves to signed-in visitors from our site at /t/<id>/document.
+address is a secret too (PARTNER_FILES_URL). The first is GeM's own bid document (the
+second, for a reverse auction: see bid_document_path), which web.py serves to signed-in
+visitors from our site at /t/<id>/document. The notice page says "Ref. Documents" for the
+EMD and value of most bids, so a new bid missing either has that document read once, for
+the EMD and the estimated value it states (bidpdf.py). Figures from the notice win.
 """
 from __future__ import annotations
 
@@ -33,14 +36,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Iterator
+from urllib.parse import urlsplit
 
 from selectolax.parser import HTMLParser
 from sqlalchemy import select, update
 from sqlalchemy.orm import aliased
 
+from ..bidpdf import is_wrong_document, parse_bid_pdf
 from ..models import Source, Tender, today_ist
 from ..schemas import TenderRecord
-from .base import BaseConnector
+from .base import BaseConnector, load_approved_sources
 from .listpage import iso
 
 log = logging.getLogger(__name__)
@@ -71,6 +76,9 @@ FIELDS = 2
 _NOTICE = re.compile(r'href="(/Indian-Tenders/TenderNotice/(\d+)/\w+)"')
 # "files.push('https://<file server>/tenderdocuments/122026/11/<id>?FileName=x.pdf')"
 _FILES = re.compile(r"files\.push\('https://[^/']+(/tenderdocuments/[^'\s]+)'\)")
+# A bid document is ~0.1-2 MB; anything bigger is not read for its figures.
+PDF_MAX = 4 * 1024 * 1024
+_RA_DOCUMENT = re.compile(r"[?&]FileName=\d+\.pdf$")
 _DATES = ("%d %b %Y", "%b %d, %Y")       # summary rows, JSON-LD
 _UNITS = {"": 1, "lakh": 10**5, "lakhs": 10**5, "crore": 10**7, "crores": 10**7}
 
@@ -78,6 +86,27 @@ _UNITS = {"": 1, "lakh": 10**5, "lakhs": 10**5, "crore": 10**7, "crores": 10**7}
 def notice_links(html: str) -> dict[str, str]:
     """{tender id: notice path} for the rows of one listing page."""
     return {m[2]: m[1] for m in _NOTICE.finditer(html)}
+
+
+def bid_document_path(raw) -> str | None:
+    """The path of GeM's own bid document among a bid's files, or None.
+
+    An ordinary bid's is the first file (later ones are specifications, some named by
+    digits too). A reverse auction's first is a 1-2 page RA sheet with no EMD or value;
+    its second, named by digits only ("10185268.pdf"), is the real one. With no such
+    second file only the sheet exists, so there is no bid document.
+    The paths come from a scraped page, so only ones under /tenderdocuments/ are used."""
+    files = raw.get("files") if isinstance(raw, dict) else None
+    if not files or not isinstance(files[0], str):
+        return None
+    path = files[0]
+    if raw.get("bid_type") == "Reverse Auction":
+        if len(files) < 2 or not isinstance(files[1], str) or not _RA_DOCUMENT.search(files[1]):
+            return None
+        path = files[1]
+    if not path.startswith("/tenderdocuments/") or ".." in path or "@" in path:
+        return None
+    return path
 
 
 def rupees(text: str | None) -> Decimal | None:
@@ -197,6 +226,50 @@ class PartnerConnector(BaseConnector):
                             self.source_name, self.rate_limit_seconds)
     max_pages = PAGE_CAP        # per closing date; /cron/ingest lowers it
 
+    def _read_notice(self, tid: str, path: str) -> dict | None:
+        """One notice page -> its row, with any EMD and value it lacks filled in."""
+        row = notice_row(tid, path, notice_fields(self.get(self.base_url + path).text))
+        return self._fill_from_document(row) if row else None
+
+    def _fill_from_document(self, row: dict) -> dict:
+        """Read the bid document for the EMD and estimated value the notice left out,
+        and fill in only those. Never loses the row: a failure stores it as it is.
+        ponytail: a file over PDF_MAX is downloaded whole before it is refused."""
+        base = os.environ.get("PARTNER_FILES_URL", "").rstrip("/")
+        path = bid_document_path(row)
+        if not base or not path or (row.get("emd_amount") and rupees(row.get("value"))):
+            return row
+        # The file server needs its own approval entry; the check in run() covers only
+        # the notice host.
+        if (urlsplit(base).hostname or "").lower() not in load_approved_sources():
+            return row
+        try:
+            resp = self.get(base + path)
+            if (resp.status_code != 200 or len(resp.content) > PDF_MAX
+                    or not resp.content.startswith(b"%PDF")):
+                log.warning("%s: bid document of %s not usable (HTTP %s, %d bytes)",
+                            self.source_name, row["id"], resp.status_code, len(resp.content))
+                return row
+            if is_wrong_document(resp.content, row.get("reference_no")):
+                log.warning("%s: file of %s is not its bid document", self.source_name, row["id"])
+                return row
+            got = parse_bid_pdf(resp.content)
+        except Exception as exc:           # a bad document must not lose the bid
+            log.warning("%s: bid document of %s: %s", self.source_name, row["id"], exc)
+            return row
+        if not got:
+            return row
+        row["bid_doc_read"] = True
+        if not row.get("emd_amount"):
+            if got.get("emd_amount"):
+                row["emd_amount"] = int(got["emd_amount"]) if got["emd_amount"] == int(
+                    got["emd_amount"]) else got["emd_amount"]
+            elif got.get("emd_required") is False:
+                row["emd_required"] = False
+        if rupees(row.get("value")) is None and got.get("estimated_value"):
+            row["value"] = f"{got['estimated_value']:.2f}".rstrip("0").rstrip(".")
+        return row
+
     def _search(self, day: date, page: int, order: str = "") -> tuple[dict[str, str], int]:
         """One page of the search's own AJAX answer: {id: notice path}, and the
         day's live total (sent with page 1 only, else 0)."""
@@ -260,10 +333,7 @@ class PartnerConnector(BaseConnector):
                 for tid in self._held(list(fresh)):
                     del fresh[tid]
                 with ThreadPoolExecutor(WORKERS) as pool:
-                    pages = pool.map(lambda path: self.get(self.base_url + path).text,
-                                     fresh.values())
-                    for (tid, path), page in zip(fresh.items(), pages):
-                        row = notice_row(tid, path, notice_fields(page))
+                    for row in pool.map(lambda item: self._read_notice(*item), fresh.items()):
                         if row:
                             yield row
         if not found_any:

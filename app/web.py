@@ -37,6 +37,8 @@ from sqlalchemy.orm import Session
 
 from .compliance import user_agent
 from .connectors import REGISTRY
+from .bidpdf import is_wrong_document
+from .connectors.partner import bid_document_path
 from . import admin as admin_data
 from . import activity, adminjobs, cppp_relay, oauth, security
 from .auth import current_user
@@ -1339,13 +1341,11 @@ def _partner_file(raw) -> str | None:
     """The full address of a GeM partner bid's own document, or None.
 
     The paths come from a scraped page, so only ones under /tenderdocuments/ are
-    used, always on the file server named by PARTNER_FILES_URL (a secret)."""
+    used (bid_document_path), always on the file server named by PARTNER_FILES_URL
+    (a secret)."""
     base = os.environ.get("PARTNER_FILES_URL", "").rstrip("/")
-    files = raw.get("files") if isinstance(raw, dict) else None
-    if not base or not files or not isinstance(files[0], str):
-        return None
-    path = files[0]
-    if not path.startswith("/tenderdocuments/") or ".." in path or "@" in path:
+    path = bid_document_path(raw)
+    if not base or not path:
         return None
     return base + path
 
@@ -1378,6 +1378,10 @@ def tender_document(tender_id: int, db: Session = Depends(get_db),
     if status != 200 or len(body) > PARTNER_FILE_MAX or not body.startswith(b"%PDF"):
         log.warning("partner document for tender %s: status %s, %d bytes",
                     tender_id, status, len(body))
+        raise HTTPException(status_code=502,
+                            detail="The document could not be fetched just now. Please try again shortly.")
+    if is_wrong_document(bytes(body), raw.get("reference_no")):
+        log.warning("partner document for tender %s is not its bid document", tender_id)
         raise HTTPException(status_code=502,
                             detail="The document could not be fetched just now. Please try again shortly.")
     ref = re.sub(r"[^A-Za-z0-9-]+", "_", str(raw.get("reference_no") or f"tender-{tender_id}"))

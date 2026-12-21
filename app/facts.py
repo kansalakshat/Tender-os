@@ -110,11 +110,12 @@ def tender_facts(t: Tender, today: date | None = None) -> list[tuple[str, str, b
         # showed on some cards and not others.
         ("Location", ", ".join(x for x in (city, state) if x), False),
         ("Estimated value", money(t.estimated_value) if t.estimated_value is not None
+         else "not stated in the bid document" if raw.get("bid_doc_read")
          else "not published on the listing", True),
         # EMD, contract period and office are read off the bid document by
         # app/enrich.py; no listing publishes them.
-        ("EMD (bid security)", money(raw.get("emd_amount")) if raw.get("emd_amount") else "",
-         True),
+        ("EMD (bid security)", money(raw.get("emd_amount")) if raw.get("emd_amount")
+         else "Not required" if raw.get("emd_required") is False else "", True),
         ("Quantity", f"{int(qty):,}" if qty.isdigit() and int(qty) > 1 else "", True),
         ("Category", t.category or "", False),
         ("EMD exemption", clean(raw.get("emd_exemption")), False),
