@@ -492,7 +492,8 @@ sources:
   - domain: env:PARTNER_FILES_URL  # the partner's file server; read only for a new bid's EMD and value
     name: GeM Partner files
     license: owner-permission
-    verified_by: the same written permission from the site's owner as the notice pages; robots.txt of this host not checked from here
+    verified_by: the same written permission from the site's owner as the notice pages; this host has no robots.txt (404)
+    robots_verified_on: "2026-12-21"
     paths: ["/tenderdocuments/"]
     notes: "Bid documents (PDF) linked from the notice pages, read by connectors/partner.py through the same shared pace. Never named or linked."
 
