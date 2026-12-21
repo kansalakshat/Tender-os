@@ -123,6 +123,8 @@ class BaseConnector(ABC):
         # One pace for every thread a connector fetches with (the partner reads
         # several notice pages at once): request starts stay rate_limit apart.
         self._pace = threading.Lock()
+        # Seconds this thread has spent waiting for that pace, ever: ours, not the site's.
+        self._waited = threading.local()
         # Why the last robots check said no. "Unreachable" and "disallowed" are very
         # different operational problems and must not be reported as the same thing.
         self.robots_reason: str | None = None
@@ -155,11 +157,13 @@ class BaseConnector(ABC):
         delay = self.rate_limit_seconds
         last_exc: Exception | None = None
         for attempt in range(self.max_retries):
+            queued = time.monotonic()
             with self._pace:
                 wait = self._last_request + self.rate_limit_seconds - time.monotonic()
                 if wait > 0:
                     time.sleep(wait)
                 self._last_request = time.monotonic()
+            self._waited.total = getattr(self._waited, "total", 0.0) + time.monotonic() - queued
             try:
                 resp = self._client.request(method, url, **kwargs)
             except BlockedSourceError:
