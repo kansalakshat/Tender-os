@@ -11,6 +11,8 @@ import logging
 import re
 from datetime import date
 
+from .bidpdf import read_text
+
 log = logging.getLogger(__name__)
 
 _MAX_PAGES = 10
@@ -21,15 +23,7 @@ _MONTHS = {m: i for i, m in enumerate(
 def pdf_text(data: bytes) -> str:
     """Text layer of the first pages, '' when there is none or it is unreadable."""
     try:
-        import pypdfium2 as pdfium
-
-        doc = pdfium.PdfDocument(data)
-        try:
-            return "\n".join(
-                doc[i].get_textpage().get_text_range()
-                for i in range(min(len(doc), _MAX_PAGES)))
-        finally:
-            doc.close()
+        return read_text(data, _MAX_PAGES)
     except Exception as exc:
         log.warning("document text unreadable: %s", exc)
         return ""

@@ -16,9 +16,36 @@ from __future__ import annotations
 import io
 import logging
 import re
+import threading
 from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
+
+_pdfium = threading.Lock()
+
+
+def read_text(data: bytes, max_pages: int | None = None) -> str:
+    """The text of a PDF's (first) pages, one after another. Raises on a bad file.
+
+    The only use of pdfium in the app, one thread at a time: the library is not
+    thread-safe, and two threads in it at once crash the whole process (the daily
+    fetch of 21 Dec 2026, "Segmentation fault"). Pages are closed here too, not left
+    to the garbage collector, which could run in another thread."""
+    import pypdfium2 as pdfium
+
+    with _pdfium:
+        doc = pdfium.PdfDocument(data)
+        try:
+            out = []
+            for i in range(min(len(doc), max_pages or len(doc))):
+                page = doc[i]
+                text = page.get_textpage()
+                out.append(text.get_text_range())
+                text.close()
+                page.close()
+            return "\n".join(out)
+        finally:
+            doc.close()
 
 # Label -> the value that follows it. Kept deliberately narrow: each stops at the
 # next label rather than running on, because the residue between fields is noise.
@@ -235,14 +262,7 @@ def is_wrong_document(data: bytes, reference_no: str | None) -> bool:
     Text that cannot be read at all is not judged wrong. Spaces are ignored, as the
     Hindi glyphs scatter them."""
     try:
-        import pypdfium2 as pdfium
-
-        doc = pdfium.PdfDocument(data)
-        try:
-            text = "".join(doc[i].get_textpage().get_text_range()
-                           for i in range(min(len(doc), 3)))
-        finally:
-            doc.close()
+        text = read_text(data, 3)
     except Exception:
         return False
     text = re.sub(r"\s+", "", text).upper()
@@ -259,20 +279,13 @@ def parse_bid_pdf(data: bytes) -> dict:
     it just means this tender keeps the listing's thinner data.
     """
     try:
-        import pypdfium2 as pdfium
         from pypdf import PdfReader
 
         # Text from pdfium (C), not pypdf: pypdf's extract_text is pure Python
         # and cost seconds of CPU per bid, which capped a backlog pass at a
         # couple of hundred documents a minute across every core. pdfium is
         # ~20x faster on the same documents.
-        doc = pdfium.PdfDocument(data)
-        try:
-            raw = "\n".join(
-                doc[i].get_textpage().get_text_range() for i in range(len(doc))
-            )
-        finally:
-            doc.close()
+        raw = read_text(data)
         # Links stay on pypdf: reading annotations parses no content stream,
         # so it is cheap.
         found_links = links_from_reader(PdfReader(io.BytesIO(data)))
