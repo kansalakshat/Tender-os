@@ -229,6 +229,29 @@ def extract_links(data: bytes) -> list[dict]:
         return []
 
 
+def is_wrong_document(data: bytes, reference_no: str | None) -> bool:
+    """True when this PDF is plainly not the bid document of `reference_no`: it opens
+    with an "RA Number" sheet, or it has readable text that lacks the bid number.
+    Text that cannot be read at all is not judged wrong. Spaces are ignored, as the
+    Hindi glyphs scatter them."""
+    try:
+        import pypdfium2 as pdfium
+
+        doc = pdfium.PdfDocument(data)
+        try:
+            text = "".join(doc[i].get_textpage().get_text_range()
+                           for i in range(min(len(doc), 3)))
+        finally:
+            doc.close()
+    except Exception:
+        return False
+    text = re.sub(r"\s+", "", text).upper()
+    if text.startswith("RANUMBER"):
+        return True
+    ref = re.sub(r"\s+", "", reference_no or "").upper()
+    return bool(ref) and len(text) >= 100 and ref not in text
+
+
 def parse_bid_pdf(data: bytes) -> dict:
     """Bid-document bytes -> the fields worth keeping. Missing keys are absent.
 
@@ -287,9 +310,16 @@ def parse_bid_pdf(data: bytes) -> dict:
     emd = _money(_field(flat, "EMD Amount"))
     if emd is not None:
         out["emd_amount"] = emd
-    value = _money(_field(flat, "Estimated Bid Value"))
+    # Only a figure that opens the field: after "Estimated Bid Value" GeM prints a
+    # disclaimer, and a number further into it is not the value.
+    est = _field(flat, "Estimated Bid Value")
+    value = _money(est) if est and re.match(r"(?:Rs\.?\s*)?[\d,]{3,}\b", est) else None
     if value is not None:
         out["estimated_value"] = value
+    # "EMD Detail ... Required No ... ePBG Detail": no EMD is asked for. Only this
+    # section, never the ePBG one after it.
+    if re.search(r"EMD Detail(?:(?!ePBG).){0,60}?Required\s*No\b", flat):
+        out["emd_required"] = False
 
     # Terms a bidder decides on before reading anything else. All of these are
     # plain labelled fields in the same text; none has a column, so they ride in

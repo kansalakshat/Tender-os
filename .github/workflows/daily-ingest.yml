@@ -66,6 +66,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
           PARTNER_URL: ${{ secrets.PARTNER_URL }}
+          PARTNER_FILES_URL: ${{ secrets.PARTNER_FILES_URL }}
           # Matches production. app/retention.py deletes nothing when unset, so
           # leaving it out would quietly stop the purge this job is meant to run.
           RETENTION_DAYS: "0"

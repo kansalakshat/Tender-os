@@ -107,3 +107,20 @@ def test_eligibility_terms_from_gem_text():
     assert eligibility_terms("/Item Category Pens") == {}
     assert eligibility_terms(_clean("Minimum Average Annual Turnover of the bidder "
                                     "For 3 Years 2 Crore s")) == {"min_turnover": 2e7}
+
+
+
+def test_emd_detail_says_required_no_and_the_value_disclaimer_is_not_a_value():
+    from tests.pdfmaker import make_pdf
+    disclaimer = ("Estimated Bid Value indicated above is being declared solely for the "
+                  "purpose of 2026 1234")
+    no_emd = parse_bid_pdf(make_pdf(["EMD Detail", "/Required No", "/ePBG Detail",
+                                     "/Required Yes", disclaimer]))
+    assert no_emd["emd_required"] is False
+    assert "emd_amount" not in no_emd and "estimated_value" not in no_emd
+    # ePBG's "No" is not the EMD's, and a stated amount is read as before.
+    paid = parse_bid_pdf(make_pdf(["EMD Detail", "/Advisory Bank HDFC Bank", "EMD Amount 18000",
+                                   "/ePBG Detail", "/Required No",
+                                   "Estimated Bid Value 250000"]))
+    assert paid["emd_amount"] == 18000 and "emd_required" not in paid
+    assert paid["estimated_value"] == 250000

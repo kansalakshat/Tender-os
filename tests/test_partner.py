@@ -259,3 +259,159 @@ def test_bid_document_is_served_from_our_site(session_factory, monkeypatch):
     assert fetched[0] == "https://files.example" + FILE
     assert bad.status_code == 404 and not any("evil" in u for u in fetched)
     assert not_pdf.status_code == 502
+
+
+# ---- EMD and value read from the bid document when the notice has none ----
+
+RA_SHEET = "/tenderdocuments/122026/11/abc-uuid?FileName=abc-uuid.pdf"
+RA_BID = "/tenderdocuments/122026/11/abc?FileName=10185268.pdf"
+NO_FIGURES = {**VHF, "Tender Value": "Ref. Documents", "EMD": "Ref. Documents"}
+
+
+def doc_site(notice_rows, files, pdfs, requested):
+    """One notice (id 7) and a file server answering `pdfs` by path."""
+    page = notice(notice_rows).replace(f"files.push('https://files.example{FILE}');",
+                                       "".join(f"files.push('https://files.example{f}');"
+                                               for f in files))
+
+    def handle(req):
+        requested.append(str(req.url))
+        if req.url.host == "files.example":
+            return pdfs.get(req.url.path + "?" + req.url.query.decode()) or httpx.Response(404)
+        if req.url.path == SEARCH:
+            form = {k: v[0] for k, v in parse_qs(req.content.decode()).items()}
+            rows = card(7) if form["Page"] == "1" else ""
+            return httpx.Response(200, text=json.dumps({"result": rows, "lcount": 1}))
+        body = {"/robots.txt": "User-agent: *\nAllow: /",
+                "/Indian-Tenders/TenderNotice/7/ab12cd": page}.get(req.url.path)
+        return httpx.Response(200 if body else 404, text=body or "")
+    return httpx.Client(transport=httpx.MockTransport(handle))
+
+
+def run_doc(session_factory, monkeypatch, notice_rows, files, pdfs, files_url="https://files.example"):
+    monkeypatch.setattr(partner, "DAYS_AHEAD", 1)
+    monkeypatch.setenv("PARTNER_FILES_URL", files_url)
+    monkeypatch.setattr(partner, "load_approved_sources",
+                        lambda: {"files.example": {}, "partner.example": {}})
+    with session_factory() as db:
+        db.add(Source(name="GeM Partner", base_url=BASE, license="owner-permission")); db.commit()
+    requested = []
+    conn = PartnerConnector(session_factory=session_factory,
+                            client=doc_site(notice_rows, files, pdfs, requested))
+    conn.rate_limit_seconds = 0
+    summary = conn.run()
+    assert summary.status == "ok", summary.message
+    with session_factory() as db:
+        t = db.query(Tender).filter_by(external_ref="7").one()
+        return t.raw_payload, t.estimated_value, requested, dict(
+            (a, b) for a, b, _ in tender_facts(t))
+
+
+def pdf_at(path, *lines):
+    from tests.pdfmaker import make_pdf
+    return {path: httpx.Response(200, content=make_pdf(list(lines)))}
+
+
+def test_reverse_auction_bid_reads_its_second_file_and_fills_the_figures(session_factory, monkeypatch):
+    pdfs = {**pdf_at(RA_BID, "EMD Detail", "EMD Amount 18000", "/ePBG Detail",
+                     "Estimated Bid Value 250000"),
+            **pdf_at(RA_SHEET, "RA Number: GEM/2026/R/1")}
+    raw, value, requested, facts = run_doc(session_factory, monkeypatch, NO_FIGURES,
+                                           [RA_SHEET, RA_BID], pdfs)
+    assert raw["emd_amount"] == 18000 and value == 250000 and raw["bid_doc_read"]
+    assert [u for u in requested if "files.example" in u] == ["https://files.example" + RA_BID]
+    assert facts["EMD (bid security)"] == "Rs 18,000"
+
+
+def test_required_no_is_stored_and_shown_as_not_required(session_factory, monkeypatch):
+    pdfs = pdf_at(RA_BID, "EMD Detail", "/Required No", "/ePBG Detail", "/Required Yes")
+    raw, value, _, facts = run_doc(session_factory, monkeypatch, NO_FIGURES, [RA_SHEET, RA_BID], pdfs)
+    assert raw["emd_required"] is False and not raw["emd_amount"] and value is None
+    assert facts["EMD (bid security)"] == "Not required"
+    assert facts["Estimated value"] == "not stated in the bid document"
+
+
+def test_notice_figures_win_over_the_document_and_it_is_not_even_fetched(session_factory, monkeypatch):
+    pdfs = pdf_at(RA_BID, "EMD Amount 99999", "Estimated Bid Value 777777")
+    raw, value, requested, _ = run_doc(session_factory, monkeypatch, VHF, [RA_SHEET, RA_BID], pdfs)
+    assert raw["emd_amount"] == 21123 and value == 844000
+    assert not any("files.example" in u for u in requested)
+
+
+def test_a_figure_the_notice_has_stays_while_the_missing_one_is_filled(session_factory, monkeypatch):
+    pdfs = pdf_at(RA_BID, "EMD Amount 99999", "Estimated Bid Value 777777")
+    raw, value, _, _ = run_doc(session_factory, monkeypatch, {**VHF, "Tender Value": "Ref. Documents"},
+                               [RA_SHEET, RA_BID], pdfs)
+    assert raw["emd_amount"] == 21123 and value == 777777
+
+
+def test_a_broken_or_odd_document_still_stores_the_bid(session_factory, monkeypatch):
+    for answer in (httpx.Response(200, content=b"<html>form</html>"),
+                   httpx.Response(200, content=b"%PDF-1.4 garbage"),
+                   httpx.Response(200, content=b"%PDF" + b"0" * (partner.PDF_MAX + 1)),
+                   httpx.Response(404)):
+        with session_factory() as db:
+            db.query(Tender).delete(); db.query(Source).delete(); db.commit()
+        raw, value, _, _ = run_doc(session_factory, monkeypatch, NO_FIGURES, [RA_SHEET, RA_BID], {RA_BID: answer})
+        assert raw["reference_no"] == "GEM/2026/B/8238616" and value is None
+        assert not raw["emd_amount"]
+
+
+def test_no_files_url_or_unapproved_file_server_means_no_download(session_factory, monkeypatch):
+    for url in ("", "https://elsewhere.example"):
+        with session_factory() as db:
+            db.query(Tender).delete(); db.query(Source).delete(); db.commit()
+        _, _, requested, _ = run_doc(session_factory, monkeypatch, NO_FIGURES, [RA_SHEET, RA_BID],
+                                     pdf_at(RA_BID, "EMD Amount 18000"), files_url=url)
+        assert not any(u.startswith("https://files.example") or "elsewhere" in u for u in requested)
+
+
+def test_bid_document_path_picks_the_real_document():
+    ra = {"bid_type": "Reverse Auction", "files": [RA_SHEET, RA_BID]}
+    assert partner.bid_document_path(ra) == RA_BID
+    # An ordinary bid keeps its first file even when a later one is named by digits.
+    assert partner.bid_document_path({**ra, "bid_type": "Open"}) == RA_SHEET
+    # A reverse auction with only its RA sheet has no bid document to offer.
+    assert partner.bid_document_path({**ra, "files": [RA_SHEET]}) is None
+    assert partner.bid_document_path({**ra, "files": [RA_SHEET, "/tenderdocuments/1?FileName=boq.pdf"]}) is None
+    assert partner.bid_document_path({**ra, "files": [RA_SHEET, "/tenderdocuments/1?FileName=1.pdf@x"]}) is None
+    assert partner.bid_document_path({"files": ["https://evil.example/x"]}) is None
+    assert partner.bid_document_path({"files": ["/tenderdocuments/../x"]}) is None
+
+
+def test_a_wrong_file_is_never_read_or_served(session_factory, monkeypatch):
+    from app import web
+    from app.api import app, get_db
+    ref = "GEM/2026/B/8238616"
+    sheet = pdf_at(RA_BID, "RA Number: GEM/2026/R/1", ref)[RA_BID]
+    other = pdf_at(RA_BID, "EMD Amount 18000", "Some other bid GEM/2026/B/1 " + "text " * 40)[RA_BID]
+    for bad in (sheet, other):
+        with session_factory() as db:
+            db.query(Tender).delete(); db.query(Source).delete(); db.commit()
+        raw, _, _, _ = run_doc(session_factory, monkeypatch, NO_FIGURES, [RA_SHEET, RA_BID], {RA_BID: bad})
+        assert not raw["emd_amount"] and "bid_doc_read" not in raw
+    # The same checks guard the download.
+    monkeypatch.setenv("PARTNER_FILES_URL", "https://files.example")
+    monkeypatch.setenv("CONTACT_EMAIL", "ops@tenders.test")
+    served = {"sheet": sheet, "other": other,
+              "good": pdf_at(RA_BID, ref, "EMD Amount 18000")[RA_BID]}
+    monkeypatch.setattr(web, "_files_client", httpx.Client(transport=httpx.MockTransport(
+        lambda req: served[req.url.params["FileName"].removesuffix(".pdf")])))
+    with session_factory() as db:
+        db.query(Tender).delete(); db.commit()
+        src = db.query(Source).one()
+        rows = [Tender(source_id=src.id, external_ref=k, title=k, source_url="u",
+                       deadline=today_ist() + timedelta(days=5),
+                       raw_payload={"reference_no": ref, "files": [f"/tenderdocuments/1/2?FileName={k}.pdf"]})
+                for k in served]
+        db.add_all(rows); db.commit()
+        ids = {r.external_ref: r.id for r in rows}
+    app.dependency_overrides[get_db] = lambda: session_factory()
+    try:
+        client = TestClient(app)
+        client.post("/auth/signup", json={"email": "wrong@example.invalid",
+                                          "password": "coconut-husk-2026"})
+        got = {k: client.get(f"/t/{i}/document").status_code for k, i in ids.items()}
+    finally:
+        app.dependency_overrides.clear()
+    assert got == {"sheet": 502, "other": 502, "good": 200}
