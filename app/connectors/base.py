@@ -372,15 +372,16 @@ class BaseConnector(ABC):
 
             db.commit()                 # no transaction open while the portal is opened
             for raw in self.fetch_batch(since):
-                if raw is None:         # the connector is about to wait, perhaps for long
-                    save()
-                    continue
+                # Checked on a None too: a stretch of rows already held yields nothing else.
                 if deadline is not None and time.monotonic() >= deadline:
                     summary.message = (
                         f"stopped at the time budget after {summary.fetched} records"
                     )
                     log.warning("%s: %s", self.source_name, summary.message)
                     break
+                if raw is None:         # the connector is about to wait, perhaps for long
+                    save()
+                    continue
                 summary.fetched += 1
                 try:
                     record = self.normalize(raw)

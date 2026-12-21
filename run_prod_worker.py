@@ -82,6 +82,11 @@ def run_once(since_hours: float, progress_dir: str | None = None) -> None:
         log.exception("purge failed")
 
     since = utcnow() - timedelta(hours=since_hours)
+    # GitHub kills a job at its time limit: the run counts as failed and never reaches
+    # duplicate linking (20 and 21 Dec 2026). So crawling stops by itself first; what is
+    # left is fetched by the next run. Unset (the laptop), a crawl runs to its end.
+    minutes = float(os.getenv("CRAWL_MINUTES") or 0)
+    deadline = time.monotonic() + minutes * 60 if minutes else None
     if progress_dir:
         os.makedirs(progress_dir, exist_ok=True)
     done_file = os.path.join(progress_dir, "daily_done.json") if progress_dir else None
@@ -91,7 +96,7 @@ def run_once(since_hours: float, progress_dir: str | None = None) -> None:
         """Run one source. False if it failed and is worth another try."""
         try:
             summary = run_connector(
-                name, since=since, enrich_new=True, slices=SLICES.get(name, 1),
+                name, since=since, enrich_new=True, slices=SLICES.get(name, 1), deadline=deadline,
                 resume_file=os.path.join(progress_dir, f"daily_{name}.json") if progress_dir else None)
         except Exception:                     # one source must not sink the run
             log.exception("%s failed", name)
@@ -113,7 +118,7 @@ def run_once(since_hours: float, progress_dir: str | None = None) -> None:
     # Once more after a pause. A dropped connection (the laptop's internet went
     # at 03:20 on 14 Oct 2026) used to cost a source for the rest of the day;
     # GeM's retry carries on from the page it had reached.
-    if failed:
+    if failed and (deadline is None or time.monotonic() < deadline):
         log.warning("%s failed; trying again in %ds", ", ".join(failed), RETRY_PAUSE)
         time.sleep(RETRY_PAUSE)
         for name in failed:

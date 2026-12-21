@@ -44,7 +44,7 @@ def test_daily_run_skips_what_finished_today_and_retries_the_rest(tmp_path, monk
 
     ran = []
 
-    def fake_run_connector(name, since, enrich_new, resume_file=None, slices=1):
+    def fake_run_connector(name, since, enrich_new, resume_file=None, slices=1, deadline=None):
         ran.append(name)
         return SimpleNamespace(status="ok" if name == "CPPP" else "error")
 

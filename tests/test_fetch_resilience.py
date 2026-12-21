@@ -137,7 +137,7 @@ def test_a_sliced_run_splits_the_pages_and_combines_the_results(monkeypatch, tmp
             self.created_ids = []
             made.append(self)
 
-        def run(self, since=None):
+        def run(self, since=None, deadline=None):
             self.created_ids = [self.start_page]
             return RunSummary(source="GeM", fetched=10, new=1,
                               status="error" if self.start_page == 168 else "ok")
@@ -159,7 +159,7 @@ def test_the_daily_run_tries_a_failed_source_once_more(tmp_path, monkeypatch):
 
     ran = []
 
-    def fake_run_connector(name, since, enrich_new, resume_file=None, slices=1):
+    def fake_run_connector(name, since, enrich_new, resume_file=None, slices=1, deadline=None):
         ran.append((name, slices))
         return SimpleNamespace(status="ok" if name == "CPPP" else "error")
 
@@ -172,6 +172,37 @@ def test_the_daily_run_tries_a_failed_source_once_more(tmp_path, monkeypatch):
 
     run_prod_worker.run_once(48.0, progress_dir=str(tmp_path))
     assert ran == [("CPPP", 1), ("GeM", 1), ("GeM", 1)]
+
+
+def test_the_daily_run_stops_crawling_in_time_to_link_duplicates(monkeypatch):
+    """GitHub killed the runs of 20 and 21 Dec 2026 at the job's time limit, before
+    duplicate linking. CRAWL_MINUTES stops the crawl first, and a source that failed is
+    not started again after it."""
+    import time
+
+    import app.connectors, app.dedup, app.retention
+    import run_prod_worker
+
+    seen, linked = [], []
+
+    def fake_run_connector(name, since, enrich_new, resume_file=None, slices=1, deadline=None):
+        seen.append(deadline)
+        time.sleep(0.05)
+        return SimpleNamespace(status="error")
+
+    monkeypatch.setattr(app.connectors, "REGISTRY", {"CPPP": None})
+    monkeypatch.setattr(scheduler, "run_connector", fake_run_connector)
+    monkeypatch.setattr(app.retention, "purge_expired", lambda: 0)
+    monkeypatch.setattr(enrich, "enrich_pending", lambda **kw: 0)
+    monkeypatch.setattr(app.dedup, "link_duplicates", lambda: linked.append(1) or 0)
+    monkeypatch.setattr(run_prod_worker, "RETRY_PAUSE", 0)
+
+    monkeypatch.setenv("CRAWL_MINUTES", "0.0005")               # 0.03 s
+    run_prod_worker.run_once(48.0)
+    assert len(seen) == 1 and seen[0] < time.monotonic() and linked == [1]
+    monkeypatch.delenv("CRAWL_MINUTES")
+    run_prod_worker.run_once(48.0)
+    assert seen[1:] == [None, None], "no limit unless it is set"
 
 
 # ---- the document pass and the deep crawl outlive a dropped connection -------

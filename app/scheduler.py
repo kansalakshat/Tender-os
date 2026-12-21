@@ -22,7 +22,8 @@ OVERLAP = timedelta(hours=2)
 
 
 def run_connector(name: str, since: datetime | None = None, enrich_new: bool = False,
-                  resume_file: str | None = None, slices: int = 1):
+                  resume_file: str | None = None, slices: int = 1,
+                  deadline: float | None = None):
     """Run one connector, optionally reading the documents it just collected.
 
     `enrich_new` covers this run's own rows only. The general enrichment queue
@@ -34,6 +35,8 @@ def run_connector(name: str, since: datetime | None = None, enrich_new: bool = F
     `slices` (page-based connectors only) splits the pages into that many crawls
     run at once, each with its own browser: GeM's 500 pages took ~37 minutes in
     one. `resume_file` then gets a _1, _2 ... suffix per slice.
+
+    `deadline` is the time.monotonic() value to stop crawling by (BaseConnector.run).
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -53,10 +56,10 @@ def run_connector(name: str, since: datetime | None = None, enrich_new: bool = F
             c.resume_file = resume_file if slices == 1 else f"{stem}_{i + 1}{ext}"
     try:
         if slices == 1:
-            summary = connectors[0].run(since=since)
+            summary = connectors[0].run(since=since, deadline=deadline)
         else:
             with ThreadPoolExecutor(max_workers=slices) as pool:
-                summary = _combine(list(pool.map(lambda c: c.run(since=since), connectors)))
+                summary = _combine(list(pool.map(lambda c: c.run(since=since, deadline=deadline), connectors)))
         log.info("%s", summary)
         fresh = [i for c in connectors for i in c.created_ids]
         if enrich_new and fresh:

@@ -38,6 +38,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Iterator
 from urllib.parse import urlsplit
 
+import httpx
 from selectolax.parser import HTMLParser
 from sqlalchemy import select, update
 from sqlalchemy.orm import aliased
@@ -232,7 +233,12 @@ class PartnerConnector(BaseConnector):
 
     def _read_notice(self, tid: str, path: str) -> dict | None:
         """One notice page -> its row, with any EMD and value it lacks filled in."""
-        row = notice_row(tid, path, notice_fields(self.get(self.base_url + path).text))
+        try:
+            page = self.get(self.base_url + path).text
+        except httpx.HTTPError as exc:     # after its retries; the next run reads it again
+            log.warning("%s: notice %s skipped: %s", self.source_name, tid, exc)
+            return None
+        row = notice_row(tid, path, notice_fields(page))
         return self._fill_from_document(row) if row else None
 
     def _fill_from_document(self, row: dict) -> dict:

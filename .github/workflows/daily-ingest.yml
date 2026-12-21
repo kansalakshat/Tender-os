@@ -75,5 +75,8 @@ jobs:
           # timing out against a host that will not answer. The machine that can
           # reach GeM does that work.
           SKIP_CONNECTORS: GeM,CPPP
+          # Stop crawling here, well inside timeout-minutes, so duplicate linking still
+          # runs and the job ends normally. The next run fetches what is left.
+          CRAWL_MINUTES: "140"
           ENRICH_SKIP_SOURCES: GeM
         run: python -u run_prod_worker.py --once

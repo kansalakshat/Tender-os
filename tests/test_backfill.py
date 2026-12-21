@@ -167,6 +167,25 @@ def test_run_stops_at_the_deadline_mid_crawl(session_factory):
         assert db.query(Tender).count() == 0
 
 
+def test_the_deadline_stops_a_stretch_with_nothing_new(session_factory):
+    """The GeM partner yields None for every search page of bids already held."""
+    import time
+    conn = make(session_factory)
+    asked = []
+
+    def held(since):
+        yield {"id": "T1"}
+        for i in range(100):
+            asked.append(i)
+            time.sleep(0.01)
+            yield None
+    conn.fetch_batch = held
+    summary = conn.run(deadline=time.monotonic() + 0.2)
+    assert len(asked) < 100 and summary.status == "ok"
+    with session_factory() as db:
+        assert db.query(Tender).count() == 1            # what it had is kept
+
+
 def test_rows_fetched_before_the_deadline_are_kept(session_factory):
     """Stopping early must keep what it already had, not roll it back."""
     import time
