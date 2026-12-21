@@ -63,9 +63,9 @@ NO_MATCH = 100_000
 # A date with more bids than REACHABLE is read again in these orders too. Ties (bids
 # with no value) may still hide a few on such a day; on 19 Dec 2026 one day had 10,034.
 MORE_ORDERS = ("TenderValue-D", "SubmDate")
-# Notice pages read at once. Each takes ~0.7 s to arrive, so one at a time managed ~1.5 a
-# second whatever the pace; the shared pace (rate_limit_seconds) caps them together.
-WORKERS = 2
+# Bids read at once. Each is a notice page and a PDF, and two at a time managed 1.3 requests
+# a second (21 Dec 2026); the shared pace (rate_limit_seconds) still caps them together.
+WORKERS = 4
 # An answer slower than this (retries included, our own waiting for the pace not) means
 # the site is busy: the pace doubles for the rest of the run, up to SLOWEST seconds
 # between requests. Counting the wait made a slowed run slow itself to SLOWEST while
@@ -319,7 +319,9 @@ class PartnerConnector(BaseConnector):
                        Tender.raw_payload["v"].as_integer() == FIELDS)))
 
     def fetch_batch(self, since: datetime | None) -> Iterator[dict | None]:
-        """`since` is ignored: every open bid is searched for, soonest closing first.
+        """`since` is ignored: every open bid is searched for, soonest closing first, but
+        those closing today last: they are the most (10,276 on 21 Dec 2026, 15 minutes of
+        searching), nearly all held already, and useful for only a few hours more.
 
         A bid already held is not read again, so a later change to its notice (an
         extended closing date) is not picked up.
@@ -330,7 +332,7 @@ class PartnerConnector(BaseConnector):
         seen: set[str] = set()
         found_any = False
         today = today_ist()
-        for offset in range(DAYS_AHEAD):
+        for offset in (*range(1, DAYS_AHEAD), 0):
             day = today + timedelta(days=offset)
             for links in self._pages(day):
                 found_any = True
