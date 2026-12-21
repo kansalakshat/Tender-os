@@ -55,6 +55,10 @@ _VISIBLE_COUNT = f"""() => {{
   const n = shown ? parseInt(shown.textContent.replace(/\\D/g, ''), 10) : 0;
   return n > 0 && {_SHOWN_TABLE}?.querySelector('tbody tr td') ? n : 0;
 }}"""
+# Both tabs draw into the same table, and Closing Today's rows stay in it for ~3 s after
+# the 14-day list arrives. Given today's date, false until a row closes on another day.
+_LIST_SHOWN = f"""today => [...{_SHOWN_TABLE}?.querySelectorAll('tbody tr') ?? []]
+  .some(tr => tr.children[2] && !tr.children[2].innerText.trim().startsWith(today))"""
 _CELLS = f"""() => [...{_SHOWN_TABLE}.querySelectorAll('tbody tr')]
   .map(tr => [...tr.children].map(td => td.innerText.trim()))"""
 _FIRST_CELL_CHANGED = f"""first => {_SHOWN_TABLE}
@@ -151,6 +155,8 @@ class CPPPConnector(BaseConnector):
         with page.expect_response(_LIST_RESPONSE, timeout=120_000):
             page.get_by_text(_TAB, exact=True).click()
         page.get_by_role("heading", name=_HEADING).wait_for(timeout=30_000)
+        page.wait_for_function(_LIST_SHOWN, arg=datetime.now(_IST).strftime("%d-%m-%Y"),
+                               timeout=60_000)
         return page.wait_for_function(_VISIBLE_COUNT, timeout=60_000).json_value()
 
     def fetch_batch(self, since: datetime | None) -> Iterator[dict]:
