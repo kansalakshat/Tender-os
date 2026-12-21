@@ -198,6 +198,18 @@ def test_eases_off_when_the_site_answers_slowly(monkeypatch):
     assert conn.rate_limit_seconds == 0.03                 # never past SLOWEST
 
 
+def test_one_unreachable_notice_does_not_end_the_run(monkeypatch):
+    def handle(req):
+        if req.url.path == "/bad":
+            raise httpx.ConnectError("dropped", request=req)
+        return httpx.Response(200, text=notice(VHF))
+    conn = PartnerConnector(session_factory=None,
+                            client=httpx.Client(transport=httpx.MockTransport(handle)))
+    conn.rate_limit_seconds = 0
+    assert conn._read_notice("1", "/bad") is None
+    assert conn._read_notice("2", "/good")["id"] == "2"
+
+
 def test_waiting_for_our_own_pace_is_not_a_slow_site(monkeypatch):
     """Two threads sharing a pace wait for each other; on 21 Dec 2026 that wait was
     read as a slow site and slowed the run to a crawl."""
