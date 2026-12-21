@@ -198,6 +198,18 @@ def test_eases_off_when_the_site_answers_slowly(monkeypatch):
     assert conn.rate_limit_seconds == 0.03                 # never past SLOWEST
 
 
+def test_waiting_for_our_own_pace_is_not_a_slow_site(monkeypatch):
+    """Two threads sharing a pace wait for each other; on 21 Dec 2026 that wait was
+    read as a slow site and slowed the run to a crawl."""
+    from concurrent.futures import ThreadPoolExecutor
+    monkeypatch.setattr(partner, "SLOW", 0.15)
+    conn = PartnerConnector(session_factory=None, client=site([]))
+    conn.rate_limit_seconds = 0.1
+    with ThreadPoolExecutor(4) as pool:             # each waits up to 0.4 s for its turn
+        list(pool.map(lambda _: conn.get(BASE + "/robots.txt"), range(8)))
+    assert conn.rate_limit_seconds == 0.1
+
+
 def test_the_partner_is_named_nowhere_in_the_repository():
     """Its contract keeps it unnamed: the address lives only in PARTNER_URL (a
     secret, in .env here). Checked against every tracked file, when it is set."""

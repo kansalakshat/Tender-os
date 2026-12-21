@@ -65,8 +65,10 @@ MORE_ORDERS = ("TenderValue-D", "SubmDate")
 # Notice pages read at once. Each takes ~0.7 s to arrive, so one at a time managed ~1.5 a
 # second whatever the pace; the shared pace (rate_limit_seconds) caps them together.
 WORKERS = 2
-# An answer slower than this (retries included) means the site is busy: the pace
-# doubles for the rest of the run, up to SLOWEST seconds between requests.
+# An answer slower than this (retries included, our own waiting for the pace not) means
+# the site is busy: the pace doubles for the rest of the run, up to SLOWEST seconds
+# between requests. Counting the wait made a slowed run slow itself to SLOWEST while
+# the site answered in 0.2 s (21 Dec 2026: 336 new bids in two hours).
 SLOW = 5.0
 SLOWEST = 5.0
 # Bumped when notice_row() saves more: a stored row from an older version is read again.
@@ -217,10 +219,12 @@ class PartnerConnector(BaseConnector):
     def request(self, method: str, url: str, **kwargs):
         """BaseConnector.request, easing off for good once the site answers slowly."""
         started = time.monotonic()
+        waited = getattr(self._waited, "total", 0.0)
         try:
             return super().request(method, url, **kwargs)
         finally:
-            if time.monotonic() - started > SLOW and self.rate_limit_seconds < SLOWEST:
+            took = time.monotonic() - started - (getattr(self._waited, "total", 0.0) - waited)
+            if took > SLOW and self.rate_limit_seconds < SLOWEST:
                 self.rate_limit_seconds = min(self.rate_limit_seconds * 2, SLOWEST)
                 log.warning("%s: slow answer; now %.1f s between requests",
                             self.source_name, self.rate_limit_seconds)
