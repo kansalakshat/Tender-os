@@ -362,3 +362,16 @@ def test_cli_pdf_asks_about_a_file_without_the_database(tmp_path, capsys, cfg):
     assert "NIT_security.pdf: 2 chunks from 1 pages" in out
     assert "Bid document, page 1" in out and "44,000" in out and "ravi.k@" not in out
     assert cli.main(["pdf", str(tmp_path / "missing.pdf"), "EMD?", "--fake"]) == 1
+
+
+def test_garbled_hindi_goes_from_english_pages_but_a_hindi_page_stays():
+    gem = ("ईएमड ववरण/EMD Detail एडवाईजर बMक/Advisory Bank State Bank of India "
+           "ईएमड रािश/EMD Amount 30525 ईपीबीजी ववरण /ePBG Detail ePBG Percentage(%) 5.00")
+    got = ch.drop_garbled_hindi(gem)
+    assert "EMD Amount 30525" in got and "Advisory Bank State Bank of India" in got
+    assert not any("\u0900" <= c <= "\u097F" for c in got) and "/EMD" not in got
+    hindi = "निविदा सूचना। सुरक्षा सेवाओं के लिए अमानत राशि 44,000 रुपये है। EMD"
+    assert ch.drop_garbled_hindi(hindi) == hindi
+    assert ch.drop_garbled_hindi("Plain English page") == "Plain English page"
+    chunks = ch.chunk_tender("", [gem], words=40, overlap=8)
+    assert "EMD Amount 30525" in chunks[0].text and "ईएमड" not in chunks[0].text
