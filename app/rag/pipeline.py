@@ -32,6 +32,7 @@ from .store import Index, default_store
 log = logging.getLogger("rag")
 
 MAX_QUESTION = 1000
+_BUSY = re.compile(r"HTTP (?:429|500|502|503|504)\b|did not answer")
 _SMART = re.compile(r"eligib|qualif|compar|criteria|turnover|experience|can (we|i) (bid|apply)|"
                     r"should (we|i)|risk|penalt|scope|summar|explain|why|patra|yogya", re.I)
 _TOKEN = re.compile(r"[a-z0-9]+")
@@ -181,8 +182,16 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
         sources = retrieve(index, q, qvec, cfg.top_k)
         t2 = time.monotonic()
         model = route(q, cfg)
-        got = generator.generate(model, SYSTEM_PROMPT, build(q, sources, profile),
-                                 cfg.max_answer_tokens)
+        prompt = build(q, sources, profile)
+        try:
+            got = generator.generate(model, SYSTEM_PROMPT, prompt, cfg.max_answer_tokens)
+        except GeminiError as exc:
+            # The router's fallback: when the smart model is overloaded or down
+            # (Gemini 503 "high demand", 429, 500), the fast one answers instead.
+            if model == cfg.fast_model or not _BUSY.search(str(exc)):
+                raise
+            log.warning("rag ask %s: %s busy, falling back to %s", tender.id, model, cfg.fast_model)
+            got = generator.generate(cfg.fast_model, SYSTEM_PROMPT, prompt, cfg.max_answer_tokens)
     except GeminiError as exc:
         log.warning("rag ask %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
