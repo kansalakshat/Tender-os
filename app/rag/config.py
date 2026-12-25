@@ -29,7 +29,8 @@ class Settings:
     max_pages: int          # RAG_MAX_PAGES: of the bid PDF
     fast_model: str         # GEMINI_FAST_MODEL: short, simple questions
     smart_model: str        # GEMINI_SMART_MODEL: eligibility, comparisons, long questions
-    max_answer_tokens: int  # RAG_MAX_ANSWER_TOKENS
+    max_answer_tokens: int  # RAG_MAX_ANSWER_TOKENS: thinking AND answer together on Gemini 3
+    thinking: str           # RAG_THINKING: MINIMAL, LOW, MEDIUM or HIGH
 
     @property
     def enabled(self) -> bool:
@@ -53,5 +54,8 @@ def settings() -> Settings:
         max_pages=_int("RAG_MAX_PAGES", 40, 1, 400),
         fast_model=os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite").strip(),
         smart_model=os.getenv("GEMINI_SMART_MODEL", "gemini-3.8-flash").strip(),
-        max_answer_tokens=_int("RAG_MAX_ANSWER_TOKENS", 800, 100, 8000),
+        max_answer_tokens=_int("RAG_MAX_ANSWER_TOKENS", 4096, 256, 16384),
+        thinking=(os.getenv("RAG_THINKING", "LOW").strip().upper()
+                  if os.getenv("RAG_THINKING", "LOW").strip().upper() in
+                  ("MINIMAL", "LOW", "MEDIUM", "HIGH") else "LOW"),
     )
