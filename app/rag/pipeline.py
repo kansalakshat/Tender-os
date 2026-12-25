@@ -44,6 +44,24 @@ class RagError(Exception):
     """A question that cannot be answered, with a message fit for the user."""
 
 
+_CITE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+
+
+def fix_citations(text: str, sources: list[Chunk]) -> tuple[str, list[int]]:
+    """Keeps only the source numbers that were sent ([7] of 6 sources goes), and
+    returns the ones cited, in order. Page numbers come from the code, never the model."""
+    cited: list[int] = []
+
+    def keep(m):
+        nums = [int(n) for n in re.findall(r"\d+", m.group(1)) if 1 <= int(n) <= len(sources)]
+        for n in nums:
+            if n not in cited:
+                cited.append(n)
+        return "[" + ", ".join(str(n) for n in dict.fromkeys(nums)) + "]" if nums else ""
+    text = _CITE.sub(keep, text)
+    return re.sub(r"[ \t]+([.,;:])", r"\1", text).strip(), cited
+
+
 @dataclass
 class Answer:
     text: str
@@ -53,6 +71,13 @@ class Answer:
     tokens_in: int = 0
     tokens_out: int = 0
     timings: dict = field(default_factory=dict)
+    cited: list[int] = field(default_factory=list)     # numbers into `sources`, 1-based
+    fallback_from: str = ""
+
+    @property
+    def references(self) -> list[str]:
+        """"[2] Bid document, page 3" for each source the answer cites."""
+        return [f"[{n}] {self.sources[n - 1].cite}" for n in self.cited]
 
 
 def _clients(cfg: Settings, fake: bool):
@@ -61,7 +86,7 @@ def _clients(cfg: Settings, fake: bool):
     if not cfg.enabled:
         raise RagError("The AI assistant is not switched on yet.")
     return (GeminiEmbedder(cfg.api_key, cfg.embed_model, cfg.embed_dim),
-            GeminiGenerator(cfg.api_key, thinking=cfg.thinking))
+            GeminiGenerator(cfg.api_key, thinking=cfg.thinking, timeout=cfg.timeout))
 
 
 # ---- indexing -------------------------------------------------------------------------
@@ -183,25 +208,30 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
         t2 = time.monotonic()
         model = route(q, cfg)
         prompt = build(q, sources, profile)
+        fallback_from = ""
         try:
             got = generator.generate(model, SYSTEM_PROMPT, prompt, cfg.max_answer_tokens)
         except GeminiError as exc:
-            # The router's fallback: when the smart model is overloaded or down
-            # (Gemini 503 "high demand", 429, 500), the fast one answers instead.
+            # The router's fallback: when the smart model is overloaded, slow or
+            # down (Gemini 503 "high demand", 429, 5xx, a timeout), the fast one
+            # answers instead.
             if model == cfg.fast_model or not _BUSY.search(str(exc)):
                 raise
             log.warning("rag ask %s: %s busy, falling back to %s", tender.id, model, cfg.fast_model)
+            fallback_from = model
             got = generator.generate(cfg.fast_model, SYSTEM_PROMPT, prompt, cfg.max_answer_tokens)
     except GeminiError as exc:
         log.warning("rag ask %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
     t3 = time.monotonic()
-    answer = Answer(got.text, got.model, sources, PROMPT_VERSION, got.tokens_in, got.tokens_out,
+    text, cited = fix_citations(got.text, sources)
+    answer = Answer(text, got.model, sources, PROMPT_VERSION, got.tokens_in, got.tokens_out,
                     {"index_ms": round((t1 - t0) * 1000), "retrieve_ms": round((t2 - t1) * 1000),
-                     "generate_ms": round((t3 - t2) * 1000)})
+                     "generate_ms": round((t3 - t2) * 1000)}, cited, fallback_from)
     log.info("%s", json.dumps({
         "event": "rag.ask", "tender_id": tender.id, "model": answer.model,
-        "prompt": PROMPT_VERSION, "chunks": [c.id for c in sources],
+        "prompt": PROMPT_VERSION, "chunks": [c.id for c in sources], "cited": cited,
+        "fallback_from": fallback_from,
         "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out,
         "question_chars": len(q), **answer.timings}))
     return answer

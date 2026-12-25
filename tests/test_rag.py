@@ -531,3 +531,69 @@ def test_when_both_models_are_busy_the_user_is_told_politely(cfg, pages):
         ask(tender(), "Are we eligible?", store=st.MemoryStore(), cfg=cfg,
             embedder=gm.FakeEmbedder(), generator=gen)
     assert gen.calls == [cfg.smart_model, cfg.fast_model]
+
+
+# ---- citations come from the code, not the model ------------------------------------------------
+
+SRC = [ch.Chunk("d0", ch.DETAILS, None, "x"), ch.Chunk("p3-0", ch.DOCUMENT, 3, "EMD"),
+       ch.Chunk("p5-1", ch.DOCUMENT, 5, "MSE")]
+
+
+def test_citations_out_of_range_are_dropped_and_pages_come_from_the_code():
+    text, cited = pl.fix_citations("EMD is Rs 30,525 [2]. MSE are exempt [2, 3, 7]. Turnover [7].", SRC)
+    assert text == "EMD is Rs 30,525 [2]. MSE are exempt [2, 3]. Turnover."
+    assert cited == [2, 3]
+    a = pl.Answer(text, "m", SRC, cited=cited)
+    assert a.references == ["[2] Bid document, page 3", "[3] Bid document, page 5"]
+    assert pl.fix_citations("No sources here.", SRC) == ("No sources here.", [])
+    assert pl.fix_citations("[1][1] and [0]", SRC)[1] == [1]
+
+
+def test_the_prompt_asks_for_numbers_only():
+    from app.rag import prompt
+    assert prompt.PROMPT_VERSION == "2026-12-25.2"
+    assert "never write page numbers" in prompt.SYSTEM_PROMPT
+
+
+def test_ask_returns_the_cited_sources_and_logs_them(cfg, pages, caplog, monkeypatch):
+    monkeypatch.setattr(pl, "fetch", lambda url: b"%PDF-x")
+
+    class Cites:
+        def generate(self, model, system, prompt, max_tokens):
+            return gm.Generated("EMD is Rs 44,000 [2] (Bid document, page 9) [9].", model)
+    with caplog.at_level(logging.INFO, logger="rag"):
+        a = ask(tender(document_url="https://eprocure.gov.in/a.pdf"), "What is the EMD?",
+                store=st.MemoryStore(), cfg=cfg, embedder=gm.FakeEmbedder(), generator=Cites())
+    assert "[9]" not in a.text and a.cited == [2]
+    assert a.references == [f"[2] {a.sources[1].cite}"]
+    line = json.loads(next(r.getMessage() for r in caplog.records if r.name == "rag"))
+    assert line["cited"] == [2] and line["fallback_from"] == ""
+
+
+# ---- a slow model must not hold the user --------------------------------------------------------
+
+def test_each_model_gets_a_short_timeout(monkeypatch):
+    monkeypatch.delenv("RAG_TIMEOUT", raising=False)
+    assert settings().timeout == 20
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    g = pl._clients(settings(), False)[1]
+    assert g.timeout == 20 and g.client.timeout.read == 20
+
+
+def test_a_timeout_on_the_smart_model_falls_back(cfg, pages, caplog):
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.path)
+        if "3.8-flash" in req.url.path:
+            raise httpx.ReadTimeout("slow", request=req)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "OK [1]"}]}}]})
+    gen = gm.GeminiGenerator("k", mock(handler))
+    with caplog.at_level(logging.INFO, logger="rag"):
+        a = ask(tender(), "Are we eligible?", store=st.MemoryStore(), cfg=cfg,
+                embedder=gm.FakeEmbedder(), generator=gen)
+    assert [c.rsplit("/", 1)[1] for c in calls] == ["gemini-3.8-flash:generateContent",
+                                                     "gemini-3.5-flash-lite:generateContent"]
+    assert a.model == cfg.fast_model and a.fallback_from == cfg.smart_model
+    line = json.loads([r.getMessage() for r in caplog.records if r.name == "rag" and r.levelno == logging.INFO][-1])
+    assert line["fallback_from"] == "gemini-3.8-flash"

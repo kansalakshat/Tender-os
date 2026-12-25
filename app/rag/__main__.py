@@ -74,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
             print(exc, file=sys.stderr)
             return 2
         print(ans.text)
+        if ans.references:
+            print("\nSources: " + "; ".join(ans.references))
         print(f"\n[{ans.model} · prompt {ans.prompt_version} · {ans.tokens_in}+{ans.tokens_out} tokens"
               f" · {sum(ans.timings.values())} ms]")
         if args.show_sources:
@@ -106,6 +108,8 @@ def _pdf(args) -> int:
         print(exc, file=sys.stderr)
         return 2
     print(ans.text)
+    if ans.references:
+        print("\nSources: " + "; ".join(ans.references))
     print(f"\n[{ans.model} · prompt {ans.prompt_version} · {ans.tokens_in}+{ans.tokens_out} tokens"
           f" · {sum(ans.timings.values())} ms]")
     if args.show_sources:
