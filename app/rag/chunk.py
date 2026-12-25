@@ -108,12 +108,32 @@ def split(text: str, *, words: int, overlap: int) -> list[str]:
     return out
 
 
+_DEVANAGARI_WORD = re.compile(r"[^\s/]*[\u0900-\u097F][^\s/]*")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def drop_garbled_hindi(page: str) -> str:
+    """GeM's bid PDFs print every label in Hindi and English together, and the PDF
+    reader breaks the Hindi glyphs ("ईएमड ववरण/EMD Detail"). On a page that is mostly
+    English, the Hindi words are only a garbled copy of the English beside them: they
+    go (as in bidpdf._clean), which also saves tokens. A page that is mostly Hindi, as
+    some state tenders are, is kept whole: there the Hindi is the text."""
+    hindi = len(_DEVANAGARI_WORD.findall(page))
+    latin = sum(1 for w in page.split() if _LATIN.search(w))
+    if hindi == 0 or latin < hindi:
+        return page
+    text = _DEVANAGARI_WORD.sub(" ", page)
+    text = re.sub(r"(?:(?<=\s)|^)/(?=\S)", "", text)      # "/EMD Detail" left by the Hindi half
+    return re.sub(r"[ \t]+", " ", text)
+
+
 def chunk_tender(details: str, pages: list[str], *, words: int, overlap: int) -> list[Chunk]:
     """The details (always one chunk first, never split: they are short and every
     answer needs them) and then each page of the bid document."""
     out = [Chunk("d0", DETAILS, None, details)] if details else []
     for n, page in enumerate(pages, 1):
-        for i, piece in enumerate(split(_clean(page), words=words, overlap=overlap)):
+        for i, piece in enumerate(split(_clean(drop_garbled_hindi(page)), words=words,
+                                        overlap=overlap)):
             if len(piece.split()) >= 5:          # page numbers, stray headers
                 out.append(Chunk(f"p{n}-{i}", DOCUMENT, n, piece))
     return out
