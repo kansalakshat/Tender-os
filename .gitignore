@@ -76,3 +76,6 @@ CLAUDE.md
 # users' emails and password hashes. Never commit it.
 /tender/
 
+
+# Local RAG indexes (app/rag/store.py FileStore); R2 holds them in production.
+.rag/
