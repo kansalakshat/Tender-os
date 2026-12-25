@@ -181,13 +181,15 @@ def test_generator_sends_the_system_prompt_and_reads_the_answer():
         assert req.url.path == "/v1beta/models/gemini-3.5-flash-lite:generateContent"
         assert body["systemInstruction"]["parts"][0]["text"] == "RULES"
         assert body["contents"][0]["parts"][0]["text"] == "Q"
-        assert body["generationConfig"] == {"maxOutputTokens": 50}
+        assert body["generationConfig"] == {"maxOutputTokens": 50,
+                                            "thinkingConfig": {"thinkingLevel": "LOW"}}
         return httpx.Response(200, json={
             "candidates": [{"content": {"parts": [{"text": "thinking", "thought": True},
                                                   {"text": "EMD is Rs 44,000 [2]."}]}}],
-            "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 9}})
+            "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 9,
+                              "thoughtsTokenCount": 30}})
     g = gm.GeminiGenerator("k", mock(handler)).generate("gemini-3.5-flash-lite", "RULES", "Q", 50)
-    assert (g.text, g.tokens_in, g.tokens_out) == ("EMD is Rs 44,000 [2].", 120, 9)
+    assert (g.text, g.tokens_in, g.tokens_out) == ("EMD is Rs 44,000 [2].", 120, 39)
     blocked = gm.GeminiGenerator("k", mock(lambda r: httpx.Response(
         200, json={"candidates": [{"finishReason": "SAFETY"}]})))
     with pytest.raises(gm.GeminiError, match="SAFETY"):
@@ -375,3 +377,114 @@ def test_garbled_hindi_goes_from_english_pages_but_a_hindi_page_stays():
     assert ch.drop_garbled_hindi("Plain English page") == "Plain English page"
     chunks = ch.chunk_tender("", [gem], words=40, overlap=8)
     assert "EMD Amount 30525" in chunks[0].text and "ईएमड" not in chunks[0].text
+
+
+# ---- what must never crash -------------------------------------------------------------------
+
+def test_settings_for_thinking_and_answer_length(monkeypatch):
+    monkeypatch.delenv("RAG_THINKING", raising=False)
+    monkeypatch.delenv("RAG_MAX_ANSWER_TOKENS", raising=False)
+    s = settings()
+    assert s.thinking == "LOW" and s.max_answer_tokens == 4096    # thinking + answer, Gemini 3
+    monkeypatch.setenv("RAG_THINKING", "medium")
+    assert settings().thinking == "MEDIUM"
+    monkeypatch.setenv("RAG_THINKING", "huge")
+    assert settings().thinking == "LOW"
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setenv("RAG_THINKING", "MINIMAL")
+    assert pl._clients(settings(), False)[1].thinking == "MINIMAL"
+
+
+@pytest.mark.parametrize("payload", [
+    [], {"candidates": "x"}, {"candidates": [{"content": {"parts": ["text"]}}]},
+    {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": {"promptTokenCount": "x"}},
+])
+def test_odd_gemini_answers_become_a_gemini_error_not_a_crash(payload):
+    g = gm.GeminiGenerator("k", mock(lambda r: httpx.Response(200, json=payload)))
+    with pytest.raises(gm.GeminiError):
+        g.generate("m", "s", "p", 10)
+    e = gm.GeminiEmbedder("k", "m", 8, mock(lambda r: httpx.Response(200, json=payload)))
+    with pytest.raises(gm.GeminiError):
+        e.embed(["a"], "RETRIEVAL_QUERY")
+    bad = gm.GeminiEmbedder("k", "m", 8, mock(lambda r: httpx.Response(
+        200, json={"embeddings": [{"values": ["x"]}]})))
+    with pytest.raises(gm.GeminiError):
+        bad.embed(["a"], "RETRIEVAL_QUERY")
+    err = gm.GeminiGenerator("k", mock(lambda r: httpx.Response(500, json=["no"])))
+    with pytest.raises(gm.GeminiError, match="HTTP 500"):
+        err.generate("m", "s", "p", 10)
+
+
+def test_an_answer_cut_by_the_token_limit_says_so():
+    g = gm.GeminiGenerator("k", mock(lambda r: httpx.Response(200, json={"candidates": [
+        {"content": {"parts": [{"text": "EMD is"}]}, "finishReason": "MAX_TOKENS"}]})))
+    assert g.generate("m", "s", "p", 10).text.startswith("EMD is\n\n(The answer was cut short")
+
+
+def test_no_contact_email_or_gem_refusing_skips_the_download(monkeypatch):
+    monkeypatch.setattr(rpdf, "assert_not_blocked", lambda url: None)
+
+    def no_email():
+        raise RuntimeError("CONTACT_EMAIL is not set")
+    monkeypatch.setattr(rpdf, "user_agent", no_email)
+    assert rpdf.fetch("https://eprocure.gov.in/a.pdf") is None
+    from app import gem_pace
+
+    def refusing():
+        raise gem_pace.GeMRefusing("stop")
+    monkeypatch.setattr(gem_pace, "covers", lambda url: True)
+    monkeypatch.setattr(gem_pace, "wait", refusing)
+    assert rpdf.fetch("https://bidplus.gem.gov.in/a.pdf",
+                      mock(lambda r: httpx.Response(200, content=b"%PDF-1"))) is None
+
+
+def test_one_bad_pdf_page_does_not_lose_the_others(monkeypatch):
+    import pypdfium2
+
+    class Page:
+        def __init__(self, n):
+            self.n = n
+
+        def get_textpage(self):
+            if self.n == 1:
+                raise RuntimeError("broken page")
+            tp = type("TP", (), {"get_text_range": lambda s: f"page {self.n}", "close": lambda s: None})
+            return tp()
+
+        def close(self):
+            pass
+
+    class Doc:
+        def __init__(self, data):
+            pass
+
+        def __len__(self):
+            return 3
+
+        def __getitem__(self, i):
+            return Page(i)
+
+        def close(self):
+            pass
+    monkeypatch.setattr(pypdfium2, "PdfDocument", Doc)
+    assert rpdf.read_pages(b"%PDF", 10) == ["page 0", "", "page 2"]
+
+
+def test_a_store_that_fails_does_not_lose_the_answer(cfg, pages):
+    class Broken:
+        def load(self, tender_id):
+            raise OSError("disk")
+
+        def save(self, index):
+            raise r2.R2Error("down")
+    a = ask(tender(), "What is the EMD?", store=Broken(), cfg=cfg, fake=True)
+    assert a.text.startswith("Fake answer")
+
+
+def test_cli_on_a_database_without_tables_says_so(monkeypatch, capsys, cfg):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.rag import __main__ as cli
+    monkeypatch.setattr(cli, "SessionLocal", sessionmaker(bind=create_engine("sqlite://")))
+    assert cli.main(["ask", "7", "What is the EMD?", "--fake"]) == 1
+    assert "Could not read the database" in capsys.readouterr().err

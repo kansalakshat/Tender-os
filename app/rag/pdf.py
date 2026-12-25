@@ -33,11 +33,15 @@ def read_pages(data: bytes, max_pages: int) -> list[str]:
         try:
             out = []
             for i in range(min(len(doc), max_pages)):
-                page = doc[i]
-                text = page.get_textpage()
-                out.append(text.get_text_range())
-                text.close()
-                page.close()
+                try:
+                    page = doc[i]
+                    text = page.get_textpage()
+                    out.append(text.get_text_range())
+                    text.close()
+                    page.close()
+                except Exception as exc:  # noqa: BLE001 -- one bad page, not the file
+                    log.warning("rag: page %d unreadable: %s", i + 1, exc)
+                    out.append("")
             return out
         finally:
             doc.close()
@@ -53,8 +57,13 @@ def fetch(url: str, client: httpx.Client | None = None) -> bytes | None:
         log.warning("rag: not fetching %s: %s", url, exc)
         return None
     own = client is None
-    client = client or httpx.Client(headers={"User-Agent": user_agent()}, timeout=30,
-                                    follow_redirects=True)
+    if own:
+        try:
+            ua = user_agent()            # rule #5: no honest identity, no request
+        except RuntimeError as exc:
+            log.warning("rag: not fetching %s: %s", url, exc)
+            return None
+        client = httpx.Client(headers={"User-Agent": ua}, timeout=30, follow_redirects=True)
     gem = gem_pace.covers(url)
     try:
         if gem:
@@ -66,6 +75,9 @@ def fetch(url: str, client: httpx.Client | None = None) -> bytes | None:
         log.warning("rag: %s: %s", url, exc)
         if gem:
             gem_pace.dropped()
+        return None
+    except Exception as exc:              # noqa: BLE001 -- gem_pace.GeMRefusing: GeM said stop
+        log.warning("rag: not fetching %s: %s", url, exc)
         return None
     finally:
         if own:

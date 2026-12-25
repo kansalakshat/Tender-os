@@ -36,16 +36,17 @@ def _post(client: httpx.Client, url: str, key: str, body: dict) -> dict:
         resp = client.post(url, json=body, headers={"x-goog-api-key": key})
     except httpx.HTTPError as exc:
         raise GeminiError(f"Gemini did not answer: {exc.__class__.__name__}") from None
-    if resp.status_code != 200:
-        try:
-            msg = resp.json().get("error", {}).get("message", "")
-        except ValueError:
-            msg = ""
-        raise GeminiError(f"Gemini HTTP {resp.status_code}: {msg[:200]}")
     try:
-        return resp.json()
+        data = resp.json()
     except ValueError:
-        raise GeminiError("Gemini sent something that is not JSON") from None
+        data = None
+    if resp.status_code != 200:
+        err = data.get("error") if isinstance(data, dict) else None
+        msg = err.get("message", "") if isinstance(err, dict) else ""
+        raise GeminiError(f"Gemini HTTP {resp.status_code}: {str(msg)[:200]}")
+    if not isinstance(data, dict):
+        raise GeminiError("Gemini sent something that is not JSON")
+    return data
 
 
 @dataclass
@@ -67,10 +68,13 @@ class GeminiEmbedder:
             } for t in texts[i:i + BATCH]]}
             data = _post(self.client, f"{BASE}/{self.model}:batchEmbedContents", self.key, body)
             self.calls += 1
-            got = [e.get("values") for e in data.get("embeddings", [])]
-            if len(got) != len(texts[i:i + BATCH]) or not all(got):
-                raise GeminiError("Gemini returned the wrong number of embeddings")
-            out.extend(normalise([float(x) for x in v]) for v in got)
+            try:
+                got = [e.get("values") for e in data.get("embeddings") or []]
+                if len(got) != len(texts[i:i + BATCH]) or not all(got):
+                    raise GeminiError("Gemini returned the wrong number of embeddings")
+                out.extend(normalise([float(x) for x in v]) for v in got)
+            except (AttributeError, TypeError, ValueError):
+                raise GeminiError("Gemini returned embeddings in a shape we do not know") from None
         return out
 
 
@@ -87,20 +91,33 @@ class GeminiGenerator:
     key: str
     client: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=90))
 
+    thinking: str = "LOW"
+
     def generate(self, model: str, system: str, prompt: str, max_tokens: int) -> Generated:
+        # On Gemini 3 maxOutputTokens caps thinking and answer together, and the
+        # default thinking level can use all of it: thinking is kept LOW.
         body = {"systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"maxOutputTokens": max_tokens}}
+                "generationConfig": {"maxOutputTokens": max_tokens,
+                                     "thinkingConfig": {"thinkingLevel": self.thinking}}}
         data = _post(self.client, f"{BASE}/{model}:generateContent", self.key, body)
-        cands = data.get("candidates") or []
-        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-        text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+        try:
+            cands = data.get("candidates") or []
+            first = cands[0] if cands else {}
+            parts = (first.get("content") or {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts
+                           if isinstance(p, dict) and not p.get("thought")).strip()
+            reason = first.get("finishReason") if cands else data.get("promptFeedback")
+            use = data.get("usageMetadata") or {}
+            tokens = (int(use.get("promptTokenCount") or 0),
+                      int(use.get("candidatesTokenCount") or 0) + int(use.get("thoughtsTokenCount") or 0))
+        except (AttributeError, TypeError, ValueError, IndexError):
+            raise GeminiError("Gemini answered in a shape we do not know") from None
         if not text:
-            reason = cands[0].get("finishReason") if cands else data.get("promptFeedback")
             raise GeminiError(f"Gemini gave no answer ({reason})")
-        use = data.get("usageMetadata") or {}
-        return Generated(text, model, int(use.get("promptTokenCount") or 0),
-                         int(use.get("candidatesTokenCount") or 0))
+        if reason == "MAX_TOKENS":
+            text += "\n\n(The answer was cut short. Please ask a narrower question.)"
+        return Generated(text, model, *tokens)
 
 
 _WORD = re.compile(r"[a-z0-9]+")

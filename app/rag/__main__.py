@@ -15,6 +15,8 @@ import argparse
 import logging
 import sys
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from ..db import SessionLocal
 from ..models import Tender
 from .config import settings
@@ -39,13 +41,21 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--fake", action="store_true", help="offline: fake embeddings and answers")
         sp.add_argument("--no-pdf", action="store_true", help="details only, skip the bid PDF")
     args = p.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):      # a Windows console without UTF-8 must not crash
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(name)s %(message)s")
     if args.cmd == "pdf":
         return _pdf(args)
 
     db = SessionLocal()
     try:
-        tender = db.get(Tender, args.tender_id)
+        try:
+            tender = db.get(Tender, args.tender_id)
+        except SQLAlchemyError as exc:
+            print(f"Could not read the database: {exc.__class__.__name__}. "
+                  "Check DATABASE_URL (use sqlite:///dev.db locally).", file=sys.stderr)
+            return 1
         if tender is None:
             print(f"No tender {args.tender_id}.", file=sys.stderr)
             return 1

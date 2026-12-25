@@ -60,7 +60,7 @@ def _clients(cfg: Settings, fake: bool):
     if not cfg.enabled:
         raise RagError("The AI assistant is not switched on yet.")
     return (GeminiEmbedder(cfg.api_key, cfg.embed_model, cfg.embed_dim),
-            GeminiGenerator(cfg.api_key))
+            GeminiGenerator(cfg.api_key, thinking=cfg.thinking))
 
 
 # ---- indexing -------------------------------------------------------------------------
@@ -86,7 +86,10 @@ def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
     index = Index(tender.id, source_hash(details, pdf, cfg.fingerprint), cfg.fingerprint,
                   getattr(embedder, "model", ""), chunks, vectors,
                   time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    store.save(index)
+    try:
+        store.save(index)
+    except Exception as exc:                     # noqa: BLE001 -- R2Error, OSError: answer anyway
+        log.warning("rag index %s not saved: %s", tender.id, exc)
     return index
 
 
@@ -102,7 +105,11 @@ def get_index(tender, *, embedder, store=None, cfg: Settings | None = None) -> I
     the tender was updated after it was built."""
     cfg = cfg or current_settings()
     store = store if store is not None else default_store()
-    index = store.load(tender.id)
+    try:
+        index = store.load(tender.id)
+    except Exception as exc:                     # noqa: BLE001 -- a broken file is rebuilt
+        log.warning("rag index %s unreadable: %s", tender.id, exc)
+        index = None
     if (index is not None and index.fingerprint == cfg.fingerprint
             and index.model == getattr(embedder, "model", "")
             and index.built_at >= _stamp(tender)):
