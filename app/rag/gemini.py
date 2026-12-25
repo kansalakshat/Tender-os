@@ -89,9 +89,14 @@ class Generated:
 @dataclass
 class GeminiGenerator:
     key: str
-    client: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=90))
+    client: httpx.Client | None = None
 
     thinking: str = "LOW"
+    timeout: float = 20.0       # per model: a busy one must not hold the user for long
+
+    def __post_init__(self):
+        if self.client is None:
+            self.client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=10.0))
 
     def generate(self, model: str, system: str, prompt: str, max_tokens: int) -> Generated:
         # On Gemini 3 maxOutputTokens caps thinking and answer together, and the

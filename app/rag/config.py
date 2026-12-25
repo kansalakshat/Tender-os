@@ -31,6 +31,7 @@ class Settings:
     smart_model: str        # GEMINI_SMART_MODEL: eligibility, comparisons, long questions
     max_answer_tokens: int  # RAG_MAX_ANSWER_TOKENS: thinking AND answer together on Gemini 3
     thinking: str           # RAG_THINKING: MINIMAL, LOW, MEDIUM or HIGH
+    timeout: int            # RAG_TIMEOUT: seconds to wait for one model before falling back
 
     @property
     def enabled(self) -> bool:
@@ -58,4 +59,5 @@ def settings() -> Settings:
         thinking=(os.getenv("RAG_THINKING", "LOW").strip().upper()
                   if os.getenv("RAG_THINKING", "LOW").strip().upper() in
                   ("MINIMAL", "LOW", "MEDIUM", "HIGH") else "LOW"),
+        timeout=_int("RAG_TIMEOUT", 20, 5, 120),
     )

@@ -5,7 +5,7 @@ rules it was given; change it with every edit of SYSTEM_PROMPT.
 """
 from __future__ import annotations
 
-PROMPT_VERSION = "2026-12-25.1"
+PROMPT_VERSION = "2026-12-25.2"
 
 SYSTEM_PROMPT = """You are Tenderleo Assistant, the tender helper on tenderleo.com. Tenderleo collects public
 tenders from Indian government portals (CPPP, GeM, state e-procurement sites) and private tenders
@@ -21,7 +21,8 @@ Rules:
 2. Copy numbers exactly: tender value, EMD, tender fee, dates, times, quantities, turnover and
    experience limits. Write money in Indian style (Rs 18,00,000) and dates as 30 Dec 2026. If two
    sources disagree (for example a corrigendum), give both and say which is newer.
-3. After each fact, cite its source number and place, like [2] (Bid document, page 4).
+3. After each fact, cite its source number in square brackets, like [2]. Write only the
+   number: never write page numbers or source names yourself, they are added for you.
 4. Eligibility: compare the tender's conditions with the COMPANY PROFILE if one is given. Say
    "Looks eligible", "Not eligible" or "Can't tell" for each condition, and why. This is a check,
    not a final decision: the user must read the NIT.
