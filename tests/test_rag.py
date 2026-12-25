@@ -488,3 +488,46 @@ def test_cli_on_a_database_without_tables_says_so(monkeypatch, capsys, cfg):
     monkeypatch.setattr(cli, "SessionLocal", sessionmaker(bind=create_engine("sqlite://")))
     assert cli.main(["ask", "7", "What is the EMD?", "--fake"]) == 1
     assert "Could not read the database" in capsys.readouterr().err
+
+
+class Flaky:
+    """The smart model is overloaded (Gemini's 503 "high demand"), the fast one is fine."""
+    def __init__(self, error="Gemini HTTP 503: This model is currently experiencing high demand."):
+        self.error, self.calls = error, []
+
+    def generate(self, model, system, prompt, max_tokens):
+        self.calls.append(model)
+        if model.endswith("3.8-flash"):
+            raise gm.GeminiError(self.error)
+        return gm.Generated("Answer from the fast model.", model)
+
+
+def test_router_falls_back_to_the_fast_model_when_the_smart_one_is_busy(cfg, pages, caplog):
+    gen = Flaky()
+    with caplog.at_level(logging.WARNING, logger="rag"):
+        a = ask(tender(), "Are MSE sellers eligible? What turnover is needed?", store=st.MemoryStore(),
+                cfg=cfg, embedder=gm.FakeEmbedder(), generator=gen)
+    assert gen.calls == [cfg.smart_model, cfg.fast_model]
+    assert a.model == cfg.fast_model and a.text == "Answer from the fast model."
+    assert "falling back" in caplog.text
+
+
+@pytest.mark.parametrize("error", ["Gemini HTTP 400: bad request", "Gemini gave no answer (SAFETY)"])
+def test_no_fallback_for_errors_another_model_would_not_fix(cfg, pages, error):
+    gen = Flaky(error)
+    with pytest.raises(RagError, match="busy"):
+        ask(tender(), "Are we eligible?", store=st.MemoryStore(), cfg=cfg,
+            embedder=gm.FakeEmbedder(), generator=gen)
+    assert gen.calls == [cfg.smart_model]
+
+
+def test_when_both_models_are_busy_the_user_is_told_politely(cfg, pages):
+    class AllBusy(Flaky):
+        def generate(self, model, system, prompt, max_tokens):
+            self.calls.append(model)
+            raise gm.GeminiError("Gemini HTTP 503: high demand")
+    gen = AllBusy()
+    with pytest.raises(RagError, match="busy"):
+        ask(tender(), "Are we eligible?", store=st.MemoryStore(), cfg=cfg,
+            embedder=gm.FakeEmbedder(), generator=gen)
+    assert gen.calls == [cfg.smart_model, cfg.fast_model]

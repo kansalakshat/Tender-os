@@ -45,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)      # one line per request is noise
     if args.cmd == "pdf":
         return _pdf(args)
 
