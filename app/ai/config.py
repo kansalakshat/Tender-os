@@ -41,7 +41,10 @@ class Settings:
     @property
     def fingerprint(self) -> str:
         """Changes when an index built with these settings would be different."""
-        return f"{self.embed_model}:{self.embed_dim}:{self.chunk_words}:{self.chunk_overlap}:{self.max_pages}"
+        from .chunk import CHUNKER_VERSION
+
+        return (f"{self.embed_model}:{self.embed_dim}:{self.chunk_words}:{self.chunk_overlap}"
+                f":{self.max_pages}:c{CHUNKER_VERSION}")
 
 
 def settings() -> Settings:
