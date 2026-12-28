@@ -19,10 +19,11 @@ across all tenders (pgvector) is the next step.
 Rule #7 holds here too: chunk text is scrubbed of emails and phone numbers before it
 is embedded, stored or sent anywhere. Only public tender data goes to Gemini.
 
-Settings are environment variables (app/rag/config.py); tests use FakeEmbedder and
+Settings are environment variables (app/ai/config.py); tests use FakeEmbedder and
 FakeGenerator, so they need no key and cost nothing.
 """
 from .config import Settings, settings
-from .pipeline import Answer, RagError, ask, get_index, index_tender
+from .errors import RagError
+from .pipeline import Answer, ask, get_index, index_tender
 
 __all__ = ["Answer", "RagError", "Settings", "ask", "get_index", "index_tender", "settings"]

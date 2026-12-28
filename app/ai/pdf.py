@@ -28,7 +28,7 @@ def read_pages(data: bytes, max_pages: int) -> list[str]:
         try:
             doc = pdfium.PdfDocument(data)
         except Exception as exc:          # noqa: BLE001 -- pdfium raises its own kinds
-            log.warning("rag: unreadable pdf: %s", exc)
+            log.warning("ai: unreadable pdf: %s", exc)
             return []
         try:
             out = []
@@ -40,7 +40,7 @@ def read_pages(data: bytes, max_pages: int) -> list[str]:
                     text.close()
                     page.close()
                 except Exception as exc:  # noqa: BLE001 -- one bad page, not the file
-                    log.warning("rag: page %d unreadable: %s", i + 1, exc)
+                    log.warning("ai: page %d unreadable: %s", i + 1, exc)
                     out.append("")
             return out
         finally:
@@ -54,14 +54,14 @@ def fetch(url: str, client: httpx.Client | None = None) -> bytes | None:
     try:
         assert_not_blocked(url)
     except Exception as exc:              # noqa: BLE001 -- compliance raises ValueError/RuntimeError
-        log.warning("rag: not fetching %s: %s", url, exc)
+        log.warning("ai: not fetching %s: %s", url, exc)
         return None
     own = client is None
     if own:
         try:
             ua = user_agent()            # rule #5: no honest identity, no request
         except RuntimeError as exc:
-            log.warning("rag: not fetching %s: %s", url, exc)
+            log.warning("ai: not fetching %s: %s", url, exc)
             return None
         client = httpx.Client(headers={"User-Agent": ua}, timeout=30, follow_redirects=True)
     gem = gem_pace.covers(url)
@@ -72,17 +72,17 @@ def fetch(url: str, client: httpx.Client | None = None) -> bytes | None:
         if gem:
             gem_pace.answered()
     except httpx.HTTPError as exc:
-        log.warning("rag: %s: %s", url, exc)
+        log.warning("ai: %s: %s", url, exc)
         if gem:
             gem_pace.dropped()
         return None
     except Exception as exc:              # noqa: BLE001 -- gem_pace.GeMRefusing: GeM said stop
-        log.warning("rag: not fetching %s: %s", url, exc)
+        log.warning("ai: not fetching %s: %s", url, exc)
         return None
     finally:
         if own:
             client.close()
     if resp.status_code != 200 or len(resp.content) > PDF_MAX or not resp.content.startswith(b"%PDF"):
-        log.warning("rag: %s not usable (HTTP %s, %d bytes)", url, resp.status_code, len(resp.content))
+        log.warning("ai: %s not usable (HTTP %s, %d bytes)", url, resp.status_code, len(resp.content))
         return None
     return resp.content

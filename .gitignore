@@ -77,5 +77,5 @@ CLAUDE.md
 /tender/
 
 
-# Local RAG indexes (app/rag/store.py FileStore); R2 holds them in production.
-.rag/
+# Local AI indexes and answer cache (app/ai/store.py); R2 holds them in production.
+.ai-cache/
