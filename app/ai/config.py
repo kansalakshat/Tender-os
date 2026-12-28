@@ -32,6 +32,7 @@ class Settings:
     max_answer_tokens: int  # RAG_MAX_ANSWER_TOKENS: thinking AND answer together on Gemini 3
     thinking: str           # RAG_THINKING: MINIMAL, LOW, MEDIUM or HIGH
     timeout: int            # RAG_TIMEOUT: seconds to wait for one model before falling back
+    retry_hours: int = 6    # AI_PDF_RETRY_HOURS: a bid PDF that failed to download is tried again after this
 
     @property
     def enabled(self) -> bool:
@@ -60,4 +61,5 @@ def settings() -> Settings:
                   if os.getenv("RAG_THINKING", "LOW").strip().upper() in
                   ("MINIMAL", "LOW", "MEDIUM", "HIGH") else "LOW"),
         timeout=_int("RAG_TIMEOUT", 20, 5, 120),
+        retry_hours=_int("AI_PDF_RETRY_HOURS", 6, 1, 24 * 7),
     )

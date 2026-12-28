@@ -11,9 +11,9 @@ import pytest
 
 from app import r2
 from app.models import Source, Tender
-from app.rag import RagError, ask, get_index, index_tender, settings
-from app.rag import chunk as ch, gemini as gm, pdf as rpdf, pipeline as pl, store as st
-from app.rag.prompt import PROMPT_VERSION, SYSTEM_PROMPT
+from app.ai import RagError, ask, get_index, index_tender, settings
+from app.ai import chunk as ch, gemini as gm, pdf as rpdf, pipeline as pl, store as st
+from app.ai.prompt import PROMPT_VERSION, SYSTEM_PROMPT
 from tests.pdfmaker import make_pdf
 
 PAGES = [
@@ -121,23 +121,23 @@ def test_index_round_trips_through_every_store(tmp_path, monkeypatch):
     monkeypatch.setattr(r2, "put", lambda k, d, ct: box.__setitem__(k, (d, ct)))
     monkeypatch.setattr(r2, "get", lambda k: box[k][0] if k in box else (_ for _ in ()).throw(r2.R2Error("404")))
     st.R2Store().save(idx)
-    assert box["rag/v1/tenders/7.json"][1] == "application/json"
+    assert box["ai/index/v1/7.json"][1] == "application/json"
     for s in (mem, files, st.R2Store()):
         got = s.load(7)
         assert got.chunks == idx.chunks and got.source_hash == "h" and got.built_at == idx.built_at
         assert [[round(x, 5) for x in v] for v in got.vectors] == [[0.6, 0.8], [1.0, 0.0]]
         assert s.load(8) is None
-    assert (tmp_path / "rag/v1/tenders/7.json").exists()
+    assert (tmp_path / "ai/index/v1/7.json").exists()
     assert st.Index.from_json(b"not json") is None
     assert st.Index.from_json(json.dumps({"v": 99}).encode()) is None
 
 
 def test_default_store_is_r2_when_configured(monkeypatch, tmp_path):
     monkeypatch.setattr(r2, "configured", lambda: False)
-    monkeypatch.setenv("RAG_DIR", str(tmp_path))
-    assert isinstance(st.default_store(), st.FileStore)
+    monkeypatch.setenv("AI_DIR", str(tmp_path))
+    assert isinstance(st.default_store().blobs, st.FileBlobs)
     monkeypatch.setattr(r2, "configured", lambda: True)
-    assert isinstance(st.default_store(), st.R2Store)
+    assert isinstance(st.default_store().blobs, st.R2Blobs)
 
 
 # ---- Gemini over REST ------------------------------------------------------------------------
@@ -288,7 +288,7 @@ def test_router_sends_hard_questions_to_the_smart_model(cfg):
 def test_ask_end_to_end_with_fakes_and_the_log_line(cfg, pages, caplog, monkeypatch):
     monkeypatch.setattr(pl, "fetch", lambda url: b"%PDF-x")
     store, gen = st.MemoryStore(), gm.FakeGenerator()
-    with caplog.at_level(logging.INFO, logger="rag"):
+    with caplog.at_level(logging.INFO, logger="ai"):
         a = ask(tender(document_url="https://eprocure.gov.in/a.pdf"), "  What is   the EMD?  ",
                 store=store, cfg=cfg,
                 embedder=gm.FakeEmbedder(), generator=gen, profile="Turnover Rs 80 lakh")
@@ -297,8 +297,8 @@ def test_ask_end_to_end_with_fakes_and_the_log_line(cfg, pages, caplog, monkeypa
     assert prompt.startswith("SOURCES:\n[1] (Tender details)") and "QUESTION:\nWhat is the EMD?" in prompt
     assert "COMPANY PROFILE:\nTurnover Rs 80 lakh" in prompt
     assert "Bid document, page 3" in a.text and a.prompt_version == PROMPT_VERSION
-    line = json.loads(next(r.getMessage() for r in caplog.records if r.name == "rag"))
-    assert line["event"] == "rag.ask" and line["tender_id"] == 7 and line["prompt"] == PROMPT_VERSION
+    line = json.loads(next(r.getMessage() for r in caplog.records if r.name == "ai"))
+    assert line["event"] == "ai.ask" and line["tender_id"] == 7 and line["prompt"] == PROMPT_VERSION
     assert line["question_chars"] == len("What is the EMD?") and "EMD" not in json.dumps(line)
     assert {"index_ms", "retrieve_ms", "generate_ms"} <= set(line)
 
@@ -340,10 +340,10 @@ def test_cli_index_and_ask_offline(session_factory, monkeypatch, tmp_path, capsy
     s.add(Source(id=1, name="CPPP", base_url="https://eprocure.gov.in"))
     s.add(tender(id=7))
     s.commit()
-    from app.rag import __main__ as cli
+    from app.ai import __main__ as cli
     monkeypatch.setattr(cli, "SessionLocal", session_factory)
     monkeypatch.setattr(r2, "configured", lambda: False)
-    monkeypatch.setenv("RAG_DIR", str(tmp_path))
+    monkeypatch.setenv("AI_DIR", str(tmp_path))
     assert cli.main(["index", "7", "--fake"]) == 0
     assert "Tender 7: 1 chunks" in capsys.readouterr().out
     assert cli.main(["ask", "7", "What is the EMD?", "--fake", "--show-sources"]) == 0
@@ -351,11 +351,11 @@ def test_cli_index_and_ask_offline(session_factory, monkeypatch, tmp_path, capsy
     assert "Fake answer from: Tender details" in out and "[1] Tender details" in out
     assert cli.main(["ask", "99", "What is the EMD?", "--fake"]) == 1
     assert cli.main(["ask", "7", "What is the EMD?"]) == 2          # no key
-    assert (tmp_path / "rag/v1/tenders/7.json").exists()
+    assert (tmp_path / "ai/index/v1/7.json").exists()
 
 
 def test_cli_pdf_asks_about_a_file_without_the_database(tmp_path, capsys, cfg):
-    from app.rag import __main__ as cli
+    from app.ai import __main__ as cli
     f = tmp_path / "NIT_security.pdf"
     f.write_bytes(make_pdf(["Notice Inviting Tender", "EMD Rs 44,000 by demand draft",
                             "Contact ravi.k@example.com"]))
@@ -484,7 +484,7 @@ def test_a_store_that_fails_does_not_lose_the_answer(cfg, pages):
 def test_cli_on_a_database_without_tables_says_so(monkeypatch, capsys, cfg):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from app.rag import __main__ as cli
+    from app.ai import __main__ as cli
     monkeypatch.setattr(cli, "SessionLocal", sessionmaker(bind=create_engine("sqlite://")))
     assert cli.main(["ask", "7", "What is the EMD?", "--fake"]) == 1
     assert "Could not read the database" in capsys.readouterr().err
@@ -504,7 +504,7 @@ class Flaky:
 
 def test_router_falls_back_to_the_fast_model_when_the_smart_one_is_busy(cfg, pages, caplog):
     gen = Flaky()
-    with caplog.at_level(logging.WARNING, logger="rag"):
+    with caplog.at_level(logging.WARNING, logger="ai"):
         a = ask(tender(), "Are MSE sellers eligible? What turnover is needed?", store=st.MemoryStore(),
                 cfg=cfg, embedder=gm.FakeEmbedder(), generator=gen)
     assert gen.calls == [cfg.smart_model, cfg.fast_model]
@@ -550,7 +550,7 @@ def test_citations_out_of_range_are_dropped_and_pages_come_from_the_code():
 
 
 def test_the_prompt_asks_for_numbers_only():
-    from app.rag import prompt
+    from app.ai import prompt
     assert prompt.PROMPT_VERSION == "2026-12-25.2"
     assert "never write page numbers" in prompt.SYSTEM_PROMPT
 
@@ -561,12 +561,12 @@ def test_ask_returns_the_cited_sources_and_logs_them(cfg, pages, caplog, monkeyp
     class Cites:
         def generate(self, model, system, prompt, max_tokens):
             return gm.Generated("EMD is Rs 44,000 [2] (Bid document, page 9) [9].", model)
-    with caplog.at_level(logging.INFO, logger="rag"):
+    with caplog.at_level(logging.INFO, logger="ai"):
         a = ask(tender(document_url="https://eprocure.gov.in/a.pdf"), "What is the EMD?",
                 store=st.MemoryStore(), cfg=cfg, embedder=gm.FakeEmbedder(), generator=Cites())
     assert "[9]" not in a.text and a.cited == [2]
     assert a.references == [f"[2] {a.sources[1].cite}"]
-    line = json.loads(next(r.getMessage() for r in caplog.records if r.name == "rag"))
+    line = json.loads(next(r.getMessage() for r in caplog.records if r.name == "ai"))
     assert line["cited"] == [2] and line["fallback_from"] == ""
 
 
@@ -589,11 +589,11 @@ def test_a_timeout_on_the_smart_model_falls_back(cfg, pages, caplog):
             raise httpx.ReadTimeout("slow", request=req)
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "OK [1]"}]}}]})
     gen = gm.GeminiGenerator("k", mock(handler))
-    with caplog.at_level(logging.INFO, logger="rag"):
+    with caplog.at_level(logging.INFO, logger="ai"):
         a = ask(tender(), "Are we eligible?", store=st.MemoryStore(), cfg=cfg,
                 embedder=gm.FakeEmbedder(), generator=gen)
     assert [c.rsplit("/", 1)[1] for c in calls] == ["gemini-3.8-flash:generateContent",
                                                      "gemini-3.5-flash-lite:generateContent"]
     assert a.model == cfg.fast_model and a.fallback_from == cfg.smart_model
-    line = json.loads([r.getMessage() for r in caplog.records if r.name == "rag" and r.levelno == logging.INFO][-1])
+    line = json.loads([r.getMessage() for r in caplog.records if r.name == "ai" and r.levelno == logging.INFO][-1])
     assert line["fallback_from"] == "gemini-3.8-flash"

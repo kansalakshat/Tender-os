@@ -8,7 +8,7 @@ chunk is always sent: it is short and holds the facts most answers need.
 The router sends short, plain questions to the fast model and eligibility checks,
 comparisons and long questions to the smart one.
 
-Every call logs one JSON line ("rag" logger): tender, model, prompt version, chunks
+Every call logs one JSON line ("ai" logger): tender, model, prompt version, chunks
 used, tokens and milliseconds; never the question's text, which may hold a company's
 own details. That is the start of observability; a table and an admin page follow.
 """
@@ -21,27 +21,25 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 from .chunk import Chunk, chunk_tender, details_text, source_hash
 from .config import Settings, settings as current_settings
+from .errors import RagError
+from .guard import MAX_QUESTION, check_question, clean_answer  # noqa: F401 -- re-exported
 from .gemini import FakeEmbedder, FakeGenerator, GeminiEmbedder, GeminiError, GeminiGenerator
 from .pdf import fetch, read_pages
 from .prompt import PROMPT_VERSION, SYSTEM_PROMPT, build
 from .store import Index, default_store
 
-log = logging.getLogger("rag")
+log = logging.getLogger("ai")
 
-MAX_QUESTION = 1000
 _BUSY = re.compile(r"HTTP (?:429|500|502|503|504)\b|did not answer")
 _SMART = re.compile(r"eligib|qualif|compar|criteria|turnover|experience|can (we|i) (bid|apply)|"
                     r"should (we|i)|risk|penalt|scope|summar|explain|why|patra|yogya", re.I)
 _TOKEN = re.compile(r"[a-z0-9]+")
 _STOP = set("the a an of to in on for and or is are what which who when how does do this that "
             "it be by with as at from tender please kya hai ka ki ke me".split())
-
-
-class RagError(Exception):
-    """A question that cannot be answered, with a message fit for the user."""
 
 
 _CITE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
@@ -73,6 +71,8 @@ class Answer:
     timings: dict = field(default_factory=dict)
     cited: list[int] = field(default_factory=list)     # numbers into `sources`, 1-based
     fallback_from: str = ""
+    cached: bool = False
+    pdf_status: str = ""                                 # of the index it came from
 
     @property
     def references(self) -> list[str]:
@@ -97,25 +97,30 @@ def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
     already holds the bytes (enrich does)."""
     cfg = cfg or current_settings()
     store = store if store is not None else default_store()
+    status = "none"
     if pdf is None and fetch_pdf and tender.document_url:
         pdf = fetch(tender.document_url)
+        if not pdf:
+            status = "failed"
     details = details_text(tender)
     pages = read_pages(pdf, cfg.max_pages) if pdf else []
+    if pdf:
+        status = "ok" if any(p.strip() for p in pages) else "empty"
     chunks = chunk_tender(details, pages, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
     if not chunks:
         raise RagError("This tender has no text to answer from yet.")
     try:
         vectors = embedder.embed([c.text for c in chunks], "RETRIEVAL_DOCUMENT")
     except GeminiError as exc:
-        log.warning("rag index %s: %s", tender.id, exc)
+        log.warning("ai index %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
     index = Index(tender.id, source_hash(details, pdf, cfg.fingerprint), cfg.fingerprint,
                   getattr(embedder, "model", ""), chunks, vectors,
-                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), status)
     try:
         store.save(index)
     except Exception as exc:                     # noqa: BLE001 -- R2Error, OSError: answer anyway
-        log.warning("rag index %s not saved: %s", tender.id, exc)
+        log.warning("ai index %s not saved: %s", tender.id, exc)
     return index
 
 
@@ -126,20 +131,37 @@ def _stamp(tender) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ") if t else ""
 
 
-def get_index(tender, *, embedder, store=None, cfg: Settings | None = None) -> Index:
-    """The stored index, or a new one when there is none, the settings changed, or
-    the tender was updated after it was built."""
+def _due_for_retry(index: Index, cfg: Settings) -> bool:
+    """A bid PDF that failed to download (GeM busy, the portal down) is tried again,
+    but only every few hours, not on every question."""
+    if index.pdf_status != "failed":
+        return False
+    try:
+        built = datetime.strptime(index.built_at, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return True
+    return datetime.now(timezone.utc).replace(tzinfo=None) - built >= timedelta(hours=cfg.retry_hours)
+
+
+def get_index(tender, *, embedder, store=None, cfg: Settings | None = None,
+              before_build=None) -> Index:
+    """The stored index, or a new one when there is none, the settings changed, the
+    tender was updated after it was built, or its PDF failed and is due a retry.
+    `before_build` is called just before building, which costs embeddings."""
     cfg = cfg or current_settings()
     store = store if store is not None else default_store()
     try:
         index = store.load(tender.id)
     except Exception as exc:                     # noqa: BLE001 -- a broken file is rebuilt
-        log.warning("rag index %s unreadable: %s", tender.id, exc)
+        log.warning("ai index %s unreadable: %s", tender.id, exc)
         index = None
     if (index is not None and index.fingerprint == cfg.fingerprint
             and index.model == getattr(embedder, "model", "")
-            and index.built_at >= _stamp(tender)):
+            and index.built_at >= _stamp(tender)
+            and not _due_for_retry(index, cfg)):
         return index
+    if before_build is not None:
+        before_build()
     return index_tender(tender, embedder=embedder, store=store, cfg=cfg)
 
 
@@ -181,27 +203,43 @@ def route(question: str, cfg: Settings) -> str:
 
 # ---- answering ---------------------------------------------------------------------------
 
-def check_question(question: str) -> str:
-    q = re.sub(r"\s+", " ", question or "").strip()
-    if len(q) < 3:
-        raise RagError("Please type a question about this tender.")
-    if len(q) > MAX_QUESTION:
-        raise RagError(f"Please keep the question under {MAX_QUESTION} characters.")
-    return q
-
-
 def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings | None = None,
-        embedder=None, generator=None, fake: bool = False) -> Answer:
+        embedder=None, generator=None, fake: bool = False, cache=None, on_spend=None) -> Answer:
     """Answers `question` about `tender` from its own documents. The caller decides
-    who may ask about which tender (RBAC) before calling this."""
+    who may ask about which tender (RBAC) before calling this.
+
+    `cache` (an AnswerCache) answers a repeated question for free. `on_spend` is
+    called once, just before the first thing that costs money (building the index,
+    embedding the question); the daily limits raise RagError from it, so a cached
+    answer never uses up anyone's quota."""
     cfg = cfg or current_settings()
     q = check_question(question)
     if embedder is None or generator is None:
         e, g = _clients(cfg, fake)
         embedder, generator = embedder or e, generator or g
+    spent = []
+
+    def spend():
+        if not spent:
+            spent.append(1)
+            if on_spend is not None:
+                on_spend()
+
     t0 = time.monotonic()
-    index = get_index(tender, embedder=embedder, store=store, cfg=cfg)
+    index = get_index(tender, embedder=embedder, store=store, cfg=cfg, before_build=spend)
     t1 = time.monotonic()
+    version = f"{PROMPT_VERSION}|{cfg.fast_model}|{cfg.smart_model}|{cfg.top_k}"
+    use_cache = cache is not None and not profile
+    if use_cache:
+        hit = cache.get(tender.id, index.source_hash, q, version)
+        if hit is not None:
+            answer = Answer(hit["text"], hit["model"], hit["sources"], hit.get("prompt_version", ""),
+                            cited=hit["cited"], fallback_from=hit.get("fallback_from", ""),
+                            cached=True, pdf_status=index.pdf_status,
+                            timings={"index_ms": round((t1 - t0) * 1000)})
+            _log(tender, answer, q)
+            return answer
+    spend()
     try:
         qvec = embedder.embed([q], "RETRIEVAL_QUERY")[0]
         sources = retrieve(index, q, qvec, cfg.top_k)
@@ -217,21 +255,29 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
             # answers instead.
             if model == cfg.fast_model or not _BUSY.search(str(exc)):
                 raise
-            log.warning("rag ask %s: %s busy, falling back to %s", tender.id, model, cfg.fast_model)
+            log.warning("ai ask %s: %s busy, falling back to %s", tender.id, model, cfg.fast_model)
             fallback_from = model
             got = generator.generate(cfg.fast_model, SYSTEM_PROMPT, prompt, cfg.max_answer_tokens)
     except GeminiError as exc:
-        log.warning("rag ask %s: %s", tender.id, exc)
+        log.warning("ai ask %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
     t3 = time.monotonic()
     text, cited = fix_citations(got.text, sources)
-    answer = Answer(text, got.model, sources, PROMPT_VERSION, got.tokens_in, got.tokens_out,
+    answer = Answer(clean_answer(text), got.model, sources, PROMPT_VERSION, got.tokens_in,
+                    got.tokens_out,
                     {"index_ms": round((t1 - t0) * 1000), "retrieve_ms": round((t2 - t1) * 1000),
-                     "generate_ms": round((t3 - t2) * 1000)}, cited, fallback_from)
-    log.info("%s", json.dumps({
-        "event": "rag.ask", "tender_id": tender.id, "model": answer.model,
-        "prompt": PROMPT_VERSION, "chunks": [c.id for c in sources], "cited": cited,
-        "fallback_from": fallback_from,
-        "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out,
-        "question_chars": len(q), **answer.timings}))
+                     "generate_ms": round((t3 - t2) * 1000)}, cited, fallback_from,
+                    pdf_status=index.pdf_status)
+    if use_cache and answer.text:
+        cache.put(tender.id, index.source_hash, q, answer, version)
+    _log(tender, answer, q)
     return answer
+
+
+def _log(tender, answer: Answer, q: str) -> None:
+    log.info("%s", json.dumps({
+        "event": "ai.ask", "tender_id": tender.id, "model": answer.model,
+        "prompt": answer.prompt_version, "chunks": [c.id for c in answer.sources],
+        "cited": answer.cited, "fallback_from": answer.fallback_from, "cached": answer.cached,
+        "pdf": answer.pdf_status, "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out,
+        "question_chars": len(q), **answer.timings}))

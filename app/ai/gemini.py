@@ -6,7 +6,7 @@ Answers: models/{model}:generateContent with the system prompt as systemInstruct
 The key goes in the x-goog-api-key header, never in a URL, so it cannot end up in a log.
 
 FakeEmbedder and FakeGenerator stand in for tests and for trying the pipeline
-offline (`python -m app.rag ask ... --fake`). FakeEmbedder is a real, if crude,
+offline (`python -m app.ai ask ... --fake`). FakeEmbedder is a real, if crude,
 embedding: hashed word counts, so texts that share words are close.
 """
 from __future__ import annotations
@@ -154,5 +154,6 @@ class FakeGenerator:
     def generate(self, model: str, system: str, prompt: str, max_tokens: int) -> Generated:
         self.prompts.append((model, system, prompt))
         cites = re.findall(r"^\[(\d+)\] \(([^)]*)\)", prompt, re.M)
-        text = "Fake answer from: " + ", ".join(c for _n, c in cites) if cites else "Fake answer."
+        text = ("Fake answer from: " + ", ".join(f"{c} [{n}]" for n, c in cites)
+                if cites else "Fake answer.")
         return Generated(text, model, len(prompt) // 4, len(text) // 4)
