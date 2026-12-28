@@ -12,6 +12,7 @@ embedding: hashed word counts, so texts that share words are close.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from dataclasses import dataclass, field
@@ -98,14 +99,28 @@ class GeminiGenerator:
         if self.client is None:
             self.client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=10.0))
 
-    def generate(self, model: str, system: str, prompt: str, max_tokens: int) -> Generated:
+    def generate(self, model: str, system: str, prompt: str, max_tokens: int,
+                 json_schema: dict | None = None) -> Generated:
+        """Text, or with `json_schema` a JSON object that follows it (Gemini's
+        structured output). A model that refuses the schema (HTTP 400 naming it) is
+        asked once more for plain JSON; the caller checks the shape either way."""
         # On Gemini 3 maxOutputTokens caps thinking and answer together, and the
         # default thinking level can use all of it: thinking is kept LOW.
+        config = {"maxOutputTokens": max_tokens, "thinkingConfig": {"thinkingLevel": self.thinking}}
+        if json_schema is not None:
+            config["responseMimeType"] = "application/json"
+            config["responseJsonSchema"] = json_schema
         body = {"systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"maxOutputTokens": max_tokens,
-                                     "thinkingConfig": {"thinkingLevel": self.thinking}}}
-        data = _post(self.client, f"{BASE}/{model}:generateContent", self.key, body)
+                "generationConfig": config}
+        url = f"{BASE}/{model}:generateContent"
+        try:
+            data = _post(self.client, url, self.key, body)
+        except GeminiError as exc:
+            if json_schema is None or "HTTP 400" not in str(exc) or "schema" not in str(exc).lower():
+                raise
+            config.pop("responseJsonSchema")
+            data = _post(self.client, url, self.key, body)
         try:
             cands = data.get("candidates") or []
             first = cands[0] if cands else {}
@@ -121,6 +136,8 @@ class GeminiGenerator:
         if not text:
             raise GeminiError(f"Gemini gave no answer ({reason})")
         if reason == "MAX_TOKENS":
+            if json_schema is not None:
+                raise GeminiError("Gemini's JSON was cut short (MAX_TOKENS)")
             text += "\n\n(The answer was cut short. Please ask a narrower question.)"
         return Generated(text, model, *tokens)
 
@@ -151,8 +168,12 @@ class FakeGenerator:
     """Answers with the cited sources it was given, so a test can see what it got."""
     prompts: list = field(default_factory=list)
 
-    def generate(self, model: str, system: str, prompt: str, max_tokens: int) -> Generated:
+    def generate(self, model: str, system: str, prompt: str, max_tokens: int,
+                 json_schema: dict | None = None) -> Generated:
         self.prompts.append((model, system, prompt))
+        if json_schema is not None:          # the synopsis: one row and one bullet, citing [1]
+            text = json.dumps({"work_name": "Fake work [1]", "scope": ["Fake scope point [1]"]})
+            return Generated(text, model, len(prompt) // 4, len(text) // 4)
         cites = re.findall(r"^\[(\d+)\] \(([^)]*)\)", prompt, re.M)
         text = ("Fake answer from: " + ", ".join(f"{c} [{n}]" for n, c in cites)
                 if cites else "Fake answer.")
