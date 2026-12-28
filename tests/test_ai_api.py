@@ -222,3 +222,111 @@ def test_store_down_still_answers(env, monkeypatch):
     monkeypatch.setattr(routes, "answer_cache", lambda: AnswerCache(DownBlobs()))
     r = post(as_(c, users["a"]))
     assert r.status_code == 200 and r.json()["answer"]
+
+
+# ---- the synopsis -------------------------------------------------------------------------------
+
+SYN = "/ai/tenders/{}/synopsis"
+
+
+@pytest.fixture
+def syn_env(env, monkeypatch):
+    from app.ai import synopsis as sy
+    from tests.test_ai_synopsis import GEM_PAGES, AI, Gen
+    c, users, _ = env
+    blobs, gen = st.MemoryBlobs(), Gen(AI)
+    monkeypatch.setattr(routes, "synopsis_blobs", lambda: blobs)
+    monkeypatch.setattr(routes, "clients", lambda cfg: (gm.FakeEmbedder(), gen))
+    monkeypatch.setattr(sy, "fetch", lambda url: b"%PDF-x")
+    monkeypatch.setattr(sy, "read_pages", lambda data, n: GEM_PAGES[:n])
+    monkeypatch.delenv("AI_SYNOPSIS_DAILY", raising=False)
+    return c, users, gen
+
+
+def with_doc(session_factory, tid=7):
+    s = session_factory()
+    s.get(Tender, tid).document_url = "https://bidplus.gem.gov.in/showbidDocument/1"
+    s.commit()
+
+
+def test_synopsis_needs_a_verified_sign_in(syn_env):
+    c, users, gen = syn_env
+    assert c.post(SYN.format(7)).status_code == 401
+    assert as_(c, users["unverified"]).post(SYN.format(7)).status_code == 403
+    assert gen.calls == 0
+
+
+@pytest.mark.parametrize("tid,code", [(7, 200), (8, 200), (9, 404), (12345, 404)])
+def test_synopsis_only_for_tenders_that_may_be_shown(syn_env, tid, code):
+    c, users, _ = syn_env
+    r = as_(c, users["a"]).post(SYN.format(tid))
+    assert r.status_code == code
+
+
+def test_synopsis_with_a_document_one_ai_call_then_cached(syn_env, session_factory):
+    c, users, gen = syn_env
+    with_doc(session_factory)
+    as_(c, users["a"])
+    first = c.post(SYN.format(7))
+    assert first.status_code == 200 and first.json()["ai"] is True and gen.calls == 1
+    assert first.json()["ref"] == "GEM/2026/B/8293735"
+    again = c.post(SYN.format(7))
+    assert again.json() == first.json() and gen.calls == 1
+    page = c.get(f"/tenders/7/synopsis")
+    assert page.status_code == 200 and "TENDER SYNOPSIS" in page.text
+    assert "/static/css/synopsis.css" in page.text and " style=" not in page.text
+
+
+def test_synopsis_without_a_key_is_the_free_rules_version(syn_env, session_factory, monkeypatch):
+    c, users, gen = syn_env
+    monkeypatch.delenv("GEMINI_API_KEY")
+    with_doc(session_factory)
+    r = as_(c, users["a"]).post(SYN.format(7))
+    assert r.status_code == 200 and r.json()["ai"] is False and gen.calls == 0
+    assert r.json()["boxes"][1]["value"] == "₹50,000"
+
+
+def test_the_page_is_404_until_made_and_for_hidden_tenders(syn_env):
+    c, users, _ = syn_env
+    as_(c, users["a"])
+    r = c.get("/tenders/7/synopsis")
+    assert r.status_code == 404 and "not been made yet" in r.text
+    assert c.get("/tenders/9/synopsis").status_code == 404
+    c.cookies.clear()
+    assert c.get("/tenders/7/synopsis").status_code == 401
+
+
+def test_synopsis_daily_limit_counts_only_ai_calls(syn_env, session_factory, monkeypatch):
+    c, users, gen = syn_env
+    monkeypatch.setenv("AI_SYNOPSIS_DAILY", "1")
+    with_doc(session_factory, 7)
+    with_doc(session_factory, 8)
+    as_(c, users["a"])
+    assert c.post(SYN.format(7)).status_code == 200
+    assert c.post(SYN.format(7)).status_code == 200            # cached: free
+    r = c.post(SYN.format(8))
+    assert r.status_code == 429 and "today" in r.json()["detail"] and gen.calls == 1
+
+
+def test_synopsis_ai_failure_still_answers_with_the_rules(syn_env, session_factory):
+    c, users, gen = syn_env
+    gen.fail = gm.GeminiError("Gemini HTTP 503: overloaded")
+    with_doc(session_factory)
+    r = as_(c, users["a"]).post(SYN.format(7))
+    assert r.status_code == 200 and r.json()["ai"] is False and r.json()["ref"]
+
+
+def test_synopsis_cross_site_post_refused(syn_env):
+    c, users, gen = syn_env
+    r = as_(c, users["a"]).post(SYN.format(7), headers={"sec-fetch-site": "cross-site"})
+    assert r.status_code == 403 and gen.calls == 0
+
+
+def test_a_hidden_tenders_kept_synopsis_is_never_shown(syn_env, session_factory):
+    from app.ai import synopsis as sy
+    c, users, _ = syn_env
+    s = session_factory()
+    nine = s.get(Tender, 9)
+    sy.make(nine, source_name="Tenderleo", pdf=None, fetch_pdf=False, blobs=routes.synopsis_blobs())
+    assert sy.cached(nine, blobs=routes.synopsis_blobs()) is not None
+    assert as_(c, users["a"]).get("/tenders/9/synopsis").status_code == 404

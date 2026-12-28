@@ -4,6 +4,13 @@
     200 {"answer", "sources": [{"n", "label", "page"}], "model", "cached",
          "documents", "prompt_version"}
 
+and the synopsis (app/ai/synopsis.py), made once per tender and kept:
+
+    POST /ai/tenders/{tender_id}/synopsis     -> 200 the synopsis as JSON (made if need be)
+    GET  /tenders/{tender_id}/synopsis        -> the printable page, once it has been made
+
+Without GEMINI_API_KEY the synopsis is the rules' version (free), not a 503.
+
 Checks run cheapest first, so a refused request costs nothing: signed in (401),
 email verified (403), AI switched on (503), the per-minute limit (429), the tender
 exists and may be shown (404), the question is fine (400). Only then the pipeline,
@@ -25,14 +32,15 @@ import logging
 import os
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from .. import security
 from ..auth import current_user
 from ..db import get_db
-from ..models import Tender
+from ..models import Source, Tender
+from . import synopsis as synopsis_mod
 from .access import denied
 from .cache import AnswerCache
 from .config import settings
@@ -71,6 +79,10 @@ def index_store():
 
 def answer_cache():
     return AnswerCache(default_blobs())
+
+
+def synopsis_blobs():
+    return default_blobs()
 
 
 def _fail(status: int, detail: str, **headers) -> JSONResponse:
@@ -124,3 +136,60 @@ def ask_tender(tender_id: int, body: AskIn, request: Request, db: Session = Depe
         "documents": answer.pdf_status,
         "prompt_version": answer.prompt_version,
     }
+
+
+# ---- the synopsis -------------------------------------------------------------------------------
+
+def _who(user):
+    if user is None:
+        return _fail(401, "Please sign in to see the AI synopsis.")
+    if not user.email_verified:
+        return _fail(403, "Please verify your email first.")
+    return None
+
+
+@router.post("/ai/tenders/{tender_id}/synopsis")
+def make_synopsis(tender_id: int, db: Session = Depends(get_db), user=Depends(current_user)):
+    refused = _who(user)
+    if refused:
+        return refused
+    cfg = settings()
+    if not security.hit(db, f"ai:min:{user.id}", _limit("AI_PER_MINUTE", 6), MINUTE):
+        return _fail(429, "Too many requests. Please wait a minute.", **{"Retry-After": "60"})
+    tender = db.get(Tender, tender_id)
+    if denied(db, tender):
+        return _fail(404, "Tender not found.")
+    source = db.get(Source, tender.source_id) if tender.source_id is not None else None
+    db.expunge(tender)
+
+    def on_spend():
+        if not security.hit(db, f"ai:syn:{user.id}", _limit("AI_SYNOPSIS_DAILY", 20), DAY):
+            raise LimitReached("You have used today's AI synopses. Please try again tomorrow.")
+        if not security.hit(db, "ai:day:all", _limit("AI_GLOBAL_DAILY", 3000), DAY):
+            raise LimitReached("The AI assistant has done all it can today. Please try again tomorrow.")
+        db.close()
+
+    try:
+        generator = clients(cfg)[1] if cfg.enabled else None
+        return synopsis_mod.make(tender, source_name=source.name if source else "Tenderleo", cfg=cfg,
+                                 generator=generator, blobs=synopsis_blobs(), on_spend=on_spend)
+    except RagError as exc:
+        return _fail(exc.status, str(exc))
+    except Exception:            # noqa: BLE001 -- a bug must not show a trace or a 500 page
+        log.exception("ai synopsis %s failed", tender_id)
+        return _fail(503, "The synopsis could not be made right now. Please try again in a minute.")
+
+
+@router.get("/tenders/{tender_id}/synopsis", response_class=HTMLResponse)
+def synopsis_page(tender_id: int, db: Session = Depends(get_db), user=Depends(current_user)):
+    """The printable synopsis. Only shows one already made: a GET never spends."""
+    refused = _who(user)
+    if refused:
+        return HTMLResponse(refused.body.decode(), status_code=refused.status_code)
+    tender = db.get(Tender, tender_id)
+    syn = None if denied(db, tender) else synopsis_mod.cached(tender, blobs=synopsis_blobs())
+    if syn is None:
+        return HTMLResponse("<!DOCTYPE html><title>Synopsis</title><p>The synopsis of this tender has "
+                            "not been made yet.</p>", status_code=404)
+    from ..web import asset
+    return HTMLResponse(synopsis_mod.render(syn, stylesheet=asset("css/synopsis.css")))
