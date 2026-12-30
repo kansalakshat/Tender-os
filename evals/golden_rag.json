@@ -1,0 +1,53 @@
+{
+  "about": "Deterministic golden set for the RAG pipeline. One made-up GeM services tender in four documents, with questions whose answers and source pages are known. No real names, numbers or contacts. 'answer' lists strings at least one of which a correct answer contains (commas ignored); 'sources' lists the [document, page] pairs that hold the answer; answerable false means the documents do not say it.",
+  "tender": {
+    "id": 501,
+    "title": "Security guards for Kendriya Vidyalaya, Sector 4",
+    "external_ref": "GEM/2026/B/9100001",
+    "organization": "Kendriya Vidyalaya Sangathan",
+    "state": "Madhya Pradesh"
+  },
+  "documents": [
+    {"name": "Bid document", "pages": [
+      "Bid Number: GEM/2026/B/9100001 Dated: 19-11-2026\nBid Details\nBid End Date/Time 30-11-2026 14:00:00\nBid Opening Date/Time 01-12-2026 14:00:00\nBid Offer Validity (From End Date) 180 (Days)\nContract Period 1 Year(s)\nMinimum Average Annual Turnover of the bidder (For the last 3 Financial Years) 25 Lakh (s)\nYears of Past Experience Required for same/similar service 3 Year (s)\nMSE Relaxation for Years Of Experience and Turnover Yes | Complete",
+      "Type of Bid Two Packet Bid\nEstimated Bid Value in INR (Inclusive of all taxes) 1952971\nPayment Timelines Payments shall be made to the Seller within 10 days of issue of service delivery acceptance certificate SDAC and on-line submission of bills.\nEMD Detail\nAdvisory Bank State Bank of India\nEMD Amount 50000",
+      "ePBG Detail\nePBG Percentage(%) 3.00\nDuration of ePBG required (Months). 12\nMSE Purchase Preference Yes\nPurchase Preference to MSE OEMs/ Service Provider available upto price within L1+X% 15"
+    ]},
+    {"name": "Attachment: ATC", "pages": [
+      "PENALTY CLAUSE\nA penalty of Rs 500 per guard per day will be deducted for absence of a deployed guard. The total penalty in a month shall not exceed 10 percent of the monthly bill.",
+      "GUARD REQUIREMENTS\nGuards shall be male, aged up to 50 years, and shall do duty of 8 hours a day for 30 days a month. The bidder shall install a biometric attendance machine at the Vidyalaya and submit the attendance with every monthly bill."
+    ]},
+    {"name": "BoQ", "labels": ["Sheet BoQ1"], "pages": [
+      "Item | Quantity | Unit\nUnarmed Security Guard | 3 | Nos\nSecurity Supervisor | 1 | Nos"
+    ]},
+    {"name": "Attachment: Corrigendum", "pages": [
+      "CORRIGENDUM 1 dated 25-11-2026\nThe bid end date is extended. New Bid End Date/Time 07-12-2026 14:00:00. New Bid Opening Date/Time 08-12-2026 14:00:00. All other terms remain the same."
+    ]}
+  ],
+  "questions": [
+    {"id": "emd", "q": "What is the EMD amount?", "answer": ["50000", "50 000", "50,000"], "sources": [["Bid document", 2]], "answerable": true},
+    {"id": "emd-hi", "q": "EMD kitna hai?", "answer": ["50000"], "sources": [["Bid document", 2]], "answerable": true},
+    {"id": "turnover", "q": "What minimum annual turnover is required?", "answer": ["25 Lakh"], "sources": [["Bid document", 1]], "answerable": true},
+    {"id": "experience", "q": "How many years of past experience are required?", "answer": ["3 Year"], "sources": [["Bid document", 1]], "answerable": true},
+    {"id": "mse", "q": "Is there MSE relaxation for experience and turnover?", "answer": ["Yes"], "sources": [["Bid document", 1]], "answerable": true},
+    {"id": "validity", "q": "For how many days is the bid offer valid?", "answer": ["180"], "sources": [["Bid document", 1]], "answerable": true},
+    {"id": "bidtype", "q": "Is it a single packet or two packet bid?", "answer": ["Two Packet"], "sources": [["Bid document", 2]], "answerable": true},
+    {"id": "value", "q": "What is the estimated bid value?", "answer": ["1952971"], "sources": [["Bid document", 2]], "answerable": true},
+    {"id": "payment", "q": "Within how many days will payment be made?", "answer": ["10 days"], "sources": [["Bid document", 2]], "answerable": true},
+    {"id": "epbg", "q": "What performance security (ePBG) percentage is required?", "answer": ["3.00", "3%", "3 percent"], "sources": [["Bid document", 3]], "answerable": true},
+    {"id": "epbg-months", "q": "For how many months must the ePBG be valid?", "answer": ["12"], "sources": [["Bid document", 3]], "answerable": true},
+    {"id": "preference", "q": "What purchase preference do MSE service providers get?", "answer": ["15"], "sources": [["Bid document", 3]], "answerable": true},
+    {"id": "penalty", "q": "What is the penalty for absence of a guard?", "answer": ["Rs 500", "500 per guard"], "sources": [["Attachment: ATC", 1]], "answerable": true},
+    {"id": "penalty-cap", "q": "What is the maximum penalty in a month?", "answer": ["10 percent", "10%"], "sources": [["Attachment: ATC", 1]], "answerable": true},
+    {"id": "age", "q": "What is the age limit for the guards?", "answer": ["50 years"], "sources": [["Attachment: ATC", 2]], "answerable": true},
+    {"id": "hours", "q": "How many hours of duty per day?", "answer": ["8 hours"], "sources": [["Attachment: ATC", 2]], "answerable": true},
+    {"id": "biometric", "q": "Is a biometric attendance machine needed?", "answer": ["biometric attendance"], "sources": [["Attachment: ATC", 2]], "answerable": true},
+    {"id": "guards", "q": "How many unarmed security guards are needed?", "answer": ["3"], "sources": [["BoQ", 1]], "answerable": true},
+    {"id": "supervisor", "q": "How many security supervisors are needed?", "answer": ["1"], "sources": [["BoQ", 1]], "answerable": true},
+    {"id": "bid-end", "q": "What is the bid end date?", "answer": ["07-12-2026"], "sources": [["Attachment: Corrigendum", 1], ["Bid document", 1]], "answerable": true, "conflict": true},
+    {"id": "fee", "q": "What is the tender fee?", "answer": [], "sources": [], "answerable": false},
+    {"id": "winner", "q": "Which company won this tender last year?", "answer": [], "sources": [], "answerable": false},
+    {"id": "pune", "q": "What is the address of the Pune warehouse?", "answer": [], "sources": [], "answerable": false},
+    {"id": "insurance", "q": "How much insurance cover must the agency hold?", "answer": [], "sources": [], "answerable": false}
+  ]
+}
