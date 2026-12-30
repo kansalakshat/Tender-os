@@ -177,3 +177,13 @@ def test_contact_details_inside_a_value_are_redacted():
     assert out["closing"] == "2026-11-13 17:00"
     assert out["ref"] == "GEM/2026/B/6789012"
     assert out["value"] == "1,00,00,000"
+
+
+def test_a_mobile_number_at_the_end_of_a_sentence_is_scrubbed():
+    """It was kept when a full stop followed it (found by the RAG tests, 25 Dec 2026)."""
+    from app.compliance import scrub_personal
+    for text in ("Call 9826041234.", "Call 9826041234. Office hours 10 to 5",
+                 "Mob: +91 98260 41234."):
+        assert "9826" not in scrub_personal(text), text
+    for kept in ("9826041234.5", "file 9826041234.pdf", "GEM/2026/9826041234", "98260412345"):
+        assert scrub_personal(kept) == kept, kept

@@ -64,6 +64,7 @@ from .documents import router as documents_router
 from .private_bids import router as private_bids_router
 from .private_nit import router as private_nit_router
 from .private_tenders import router as private_router
+from .ai.routes import router as ai_router
 
 log = logging.getLogger(__name__)
 
@@ -243,6 +244,7 @@ app.include_router(private_bids_router)   # before /private/{pid}: has /private/
 app.include_router(private_nit_router)
 app.include_router(private_router)
 app.include_router(bids_router)
+app.include_router(ai_router)
 
 
 @app.get("/health")
