@@ -40,6 +40,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
+from fastapi.routing import APIRoute
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -59,7 +60,35 @@ from .pipeline import ask
 from .store import default_blobs, default_store
 
 log = logging.getLogger("ai")
-router = APIRouter()
+_OFF = "Not found."
+_OFF_PAGE = "<!DOCTYPE html><title>Not found</title><p>Not found.</p>"
+
+
+def switched_on() -> bool:
+    """AI_FEATURES=on turns these routes on. Off (the default) they answer 404 as if
+    they were not there, before any sign-in check, database write or download: so
+    merging this code changes nothing for users until the setting is switched on.
+    GEMINI_API_KEY is a second, separate switch for the paid model."""
+    return os.getenv("AI_FEATURES", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+class _SwitchFirst(APIRoute):
+    """Every AI route answers 404 while AI_FEATURES is off, before FastAPI reads the
+    body or checks the URL (a 422 would show the route is there; BUG-005), signs
+    anyone in, opens the database or downloads anything."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        html = self.response_class is HTMLResponse
+
+        async def switched(request: Request):
+            if not switched_on():
+                return HTMLResponse(_OFF_PAGE, status_code=404) if html else JSONResponse({"detail": _OFF}, 404)
+            return await handler(request)
+        return switched
+
+
+router = APIRouter(route_class=_SwitchFirst)
 
 MINUTE, DAY = 60, 24 * 3600
 # A database integer: a bigger number in the URL is a 422, not a driver error (500).
@@ -113,17 +142,6 @@ def synopsis_blobs():
 
 def _fail(status: int, detail: str, **headers) -> JSONResponse:
     return JSONResponse({"detail": detail}, status_code=status, headers=headers or None)
-
-
-def switched_on() -> bool:
-    """AI_FEATURES=on turns these routes on. Off (the default) they answer 404 as if
-    they were not there, before any sign-in check, database write or download: so
-    merging this code changes nothing for users until the setting is switched on.
-    GEMINI_API_KEY is a second, separate switch for the paid model."""
-    return os.getenv("AI_FEATURES", "").strip().lower() in ("1", "on", "true", "yes")
-
-
-_OFF = "Not found."
 
 
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")

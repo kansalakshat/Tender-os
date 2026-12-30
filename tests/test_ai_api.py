@@ -359,6 +359,66 @@ def test_every_ai_route_is_not_there_until_switched_on(env, session_factory, mon
     assert gen.calls == 0 and fetched == []
 
 
+BAD_REQUESTS = [  # (method, url, json body or raw bytes): each one a 422 when the AI is on
+    ("post", URL.format(501), {}),                                        # the review's case (BUG-005)
+    ("post", URL.format(501), {"question": 5}),
+    ("post", URL.format(501), {"question": "x" * 5000}),
+    ("post", URL.format(501), b"not json"),
+    ("post", URL.format(0), {"question": "What is the EMD?"}),
+    ("post", URL.format("abc"), {"question": "What is the EMD?"}),
+    ("post", URL.format(2**40), {"question": "What is the EMD?"}),
+    ("post", "/ai/tenders/abc/synopsis", None),
+    ("get", "/tenders/abc/synopsis", None),
+    ("get", "/tenders/0/synopsis", None),
+]
+
+
+@pytest.mark.parametrize("signed_in", [True, False])
+@pytest.mark.parametrize("method,url,body", BAD_REQUESTS)
+def test_off_is_404_before_the_body_or_the_url_is_checked(env, monkeypatch, method, url, body, signed_in):
+    """BUG-005 (review, 30 Dec 2026): with AI_FEATURES off, POST /ai/tenders/501/ask
+    with {} was a 422: FastAPI checked the body before the handler saw the switch.
+    Off, every AI URL is a 404 whatever is sent, before validation, sign-in, the
+    database, a download or a model call."""
+    c, users, gen = env
+    if signed_in:
+        as_(c, users["a"])
+    monkeypatch.setenv("AI_FEATURES", "off")
+    touched = []
+    app.dependency_overrides[get_db] = lambda: touched.append("db")
+    from app.auth import current_user
+    app.dependency_overrides[current_user] = lambda: touched.append("user")
+    monkeypatch.setattr(pl_for_synopsis, "gather", lambda t: touched.append("download"))
+    try:
+        if isinstance(body, bytes):
+            r = c.request(method, url, content=body, headers={"content-type": "application/json"})
+        else:
+            r = c.request(method, url, json=body)
+    finally:
+        app.dependency_overrides.pop(current_user, None)
+    assert r.status_code == 404, (url, r.status_code, r.text)
+    assert touched == [] and gen.calls == 0
+
+
+def test_on_the_same_bad_requests_are_still_422(env):
+    """Switched on, nothing changes: a bad body or id is a 422 as before."""
+    c, users, _ = env
+    as_(c, users["a"])
+    for method, url, body in BAD_REQUESTS:
+        r = (c.request(method, url, content=body, headers={"content-type": "application/json"})
+             if isinstance(body, bytes) else c.request(method, url, json=body))
+        assert r.status_code == 422, (url, r.status_code)
+
+
+def test_off_keeps_the_same_404_bodies(env, monkeypatch):
+    c, users, _ = env
+    monkeypatch.setenv("AI_FEATURES", "off")
+    r = c.post(URL.format(501), json={})
+    assert r.json() == {"detail": "Not found."}
+    page = c.get("/tenders/7/synopsis")
+    assert page.status_code == 404 and "Not found" in page.text and page.headers["content-type"].startswith("text/html")
+
+
 @pytest.mark.parametrize("value", ["on", "ON", "1", "true", "yes", " on "])
 def test_ai_features_on_in_any_usual_spelling(env, monkeypatch, value):
     c, users, _ = env
