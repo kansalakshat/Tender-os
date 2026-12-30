@@ -202,3 +202,11 @@ def test_epbg_not_required_with_an_empty_cell():
 def test_a_required_emd_is_not_read_as_not_required():
     f = _one("/EMD Detail /Advisory Bank State Bank of India /EMD Amount 50000 /ePBG Detail /Required No")
     assert f["emd_required"].value is True and f["emd_rs"].value == 50000
+
+
+def test_relaxations_on_a_goods_bid_without_and_turnover():
+    # GEM/2026/B/8199765 page 2: goods bids end the label at "for Years Of Experience".
+    f = _one("/ MSE Relaxation for Years Of Experience Yes | Complete / Startup Relaxation for Years Of "
+             "Experience Yes | Complete Bid Details")
+    assert f["mse_relaxation"].value == "Yes" and "mse_relaxation_full" in f
+    assert f["startup_relaxation"].value == "Yes"

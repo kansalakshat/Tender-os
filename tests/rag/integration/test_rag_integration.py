@@ -197,10 +197,13 @@ def test_deleting_a_tender_removes_its_index_synopsis_and_answers(kind, tmp_path
         _ask(t, "What is the EMD?", cache, gen, cfg, store)
         _ask(t, "What is the ePBG?", cache, gen, cfg, store)
     blobs.put("ai/synopsis/v1/501.json", b"{}")
+    blobs.put("ai/record/v1/501.json", b"{}")
+    blobs.put("ai/record/v1/777.json", b"{}")
     done = forget_tenders([golden_tender.id], blobs=blobs)
-    assert done == {"index": 1, "synopsis": 1, "answers": 2}
+    assert done == {"index": 1, "synopsis": 1, "record": 1, "answers": 2}
     assert store.load(golden_tender.id) is None and blobs.get("ai/synopsis/v1/501.json") is None
     assert cache.get(golden_tender.id, "x", "What is the EMD?") is None
+    assert blobs.get("ai/record/v1/501.json") is None and blobs.get("ai/record/v1/777.json") == b"{}"
     assert store.load(777) is not None                            # the other tender is untouched
     assert _ask(other, "What is the EMD?", cache, gen, cfg, store).cached
     assert forget_tenders([golden_tender.id], blobs=blobs)["answers"] == 0      # twice is fine
@@ -211,8 +214,9 @@ def test_forgetting_on_r2_deletes_the_keys_and_leaves_answers_to_expiry(monkeypa
     from app.ai.forget import forget_tenders
     deleted = []
     monkeypatch.setattr(r2, "delete", deleted.append)
-    assert forget_tenders([501, 502], blobs=st.R2Blobs()) == {"index": 2, "synopsis": 2, "answers": None}
-    assert deleted == [st.key(501), "ai/synopsis/v1/501.json", st.key(502), "ai/synopsis/v1/502.json"]
+    assert forget_tenders([501, 502], blobs=st.R2Blobs()) == {"index": 2, "synopsis": 2, "record": 2, "answers": None}
+    assert deleted == [st.key(501), "ai/synopsis/v1/501.json", "ai/record/v1/501.json",
+                       st.key(502), "ai/synopsis/v1/502.json", "ai/record/v1/502.json"]
 
 
 def test_a_store_that_is_down_does_not_stop_the_purge(monkeypatch, logs):
@@ -222,7 +226,7 @@ def test_a_store_that_is_down_does_not_stop_the_purge(monkeypatch, logs):
     def down(key):
         raise OSError("R2 down")
     monkeypatch.setattr(r2, "delete", down)
-    assert forget_tenders([501], blobs=st.R2Blobs()) == {"index": 0, "synopsis": 0, "answers": None}
+    assert forget_tenders([501], blobs=st.R2Blobs()) == {"index": 0, "synopsis": 0, "record": 0, "answers": None}
     assert "ai forget index 501: OSError" in logs.text
 
 

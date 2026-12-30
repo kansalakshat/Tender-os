@@ -43,3 +43,43 @@ def test_the_scorer_still_fails_a_wrong_rule_value():
     wrong = {"GEM/2026/B/1": rr.to_scorer({"emd_rs": Fact(5000, 2)})}
     report = sc.score(key, wrong)
     assert report.counts["wrong"] == 1 and not report.passed()
+
+
+# ---- over a folder of bid PDFs (one made here) ------------------------------------------------------
+
+def _folder(tmp_path):
+    from tests.pdfmaker import make_pages_pdf
+    from tests.test_ai_gemfacts import P1, P2, P3
+    (tmp_path / "GeM-Bidding-1.pdf").write_bytes(make_pages_pdf([P1, P2, P3]))
+    (tmp_path / "not-a-bid.pdf").write_bytes(make_pages_pdf(["Minutes of a meeting, nothing else here."]))
+    return tmp_path
+
+
+def test_records_over_a_folder_rules_only(tmp_path):
+    recs = rr.records(_folder(tmp_path))
+    assert list(recs) == ["GEM/2026/B/8293735"]
+    assert recs["GEM/2026/B/8293735"]["emd_rs"] == {"value": 50000, "page": 2}
+
+
+def test_records_with_a_model_go_through_the_tender_record(tmp_path, monkeypatch):
+    import json as _json
+    from app.ai import gemini as gm
+    from app.ai.config import settings
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    calls = []
+
+    class Model:
+        def generate(self, model, system, prompt, max_tokens, json_schema=None):
+            calls.append(prompt)
+            return gm.Generated(_json.dumps({"facts": []}), model, 1, 1)
+    recs = rr.records(_folder(tmp_path), generator=Model(), cfg=settings())
+    assert len(calls) == 1 and recs["GEM/2026/B/8293735"]["emd_rs"]["value"] == 50000
+
+
+def test_the_cli(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "out.json"
+    assert rr.main([str(_folder(tmp_path)), str(out)]) == 0
+    assert "GEM/2026/B/8293735" in out.read_text() and "rules only" in capsys.readouterr().out
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    assert rr.main([str(tmp_path), str(out), "--ai"]) == 2               # --ai needs a key
+    assert rr.main([]) == 2

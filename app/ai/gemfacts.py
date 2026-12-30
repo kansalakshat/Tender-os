@@ -129,11 +129,12 @@ def read(pages: list[str]) -> dict[str, Fact]:
     put("similar_experience", r"Past Experience of Similar Services required\s*(Yes|No)\b",
         lambda m: _yes(m.group(1)))
     put("turnover_check", r"Turnover eligibility criteria" + text_value)
-    put("mse_relaxation", r"MSE Relaxation for Years of Experience and Turnover\s*(Yes|No)\b",
+    # "... and Turnover" on service bids; goods bids end at "for Years Of Experience".
+    put("mse_relaxation", r"MSE Relaxation for Years of Experience(?: and Turnover)?\s*(Yes|No)\b",
         lambda m: m.group(1).title())
-    put("mse_relaxation_full", r"MSE Relaxation for Years of Experience and Turnover\s*Yes\s*\|?\s*(Complete)\b",
+    put("mse_relaxation_full", r"MSE Relaxation for Years of Experience(?: and Turnover)?\s*Yes\s*\|?\s*(Complete)\b",
         lambda m: True)
-    put("startup_relaxation", r"Startup Relaxation for Years of Experience and Turnover\s*(Yes|No)\b",
+    put("startup_relaxation", r"Startup Relaxation for Years of Experience(?: and Turnover)?\s*(Yes|No)\b",
         lambda m: m.group(1).title())
     put("documents", r"Document required from seller\s*(.+?)(?=\s*\*?\s*In case any bidder|\s/|$)",
         lambda m: _docs(m.group(1)))

@@ -16,20 +16,31 @@ python -m evals.scorer evals/answer_key.csv records.json --min-found 0.9
 {"GEM/2026/B/8293735": {"emd_rs": {"value": 50000, "page": 2}, "experience_years": {"value": null}}}
 ```
 
-## The free rules (step 4, first half)
+## The Tender Record (step 4)
 
-`app/ai/gemfacts.py` reads GeM's bid form by rules, with no AI. To check it:
+`app/ai/record.py` reads the rules first (`app/ai/gemfacts.py`, GeM's bid form, free),
+then asks the AI once for the fields still empty. An AI fact is kept only when the
+words it quotes are in the source it names, every number of its value is in that
+quote, the quote is about the field, and its figure stands right by its label.
 
 ```
-python -m evals.rules_records <folder of the bid PDFs> records.json
+python -m evals.rules_records <folder of the bid PDFs> records.json         # rules only, free
+python -m evals.rules_records <folder of the bid PDFs> records.json --ai    # + the AI (a test key)
 python -m evals.scorer evals/answer_key.csv records.json
+python -m evals.adversary <folder of the bid PDFs> 25                       # a lying model, no key
 ```
 
-On 30 Dec 2026, over the 16 bids in the key: 327 of 332 facts correct, 0 wrong,
-0 invented, 0 wrong page, 5 missing (found 98%). The old reader (app/bidpdf.py)
-got 139 correct and 6 wrong. The 5 missing are buyer-written conditions (salary as
-the first claim, biometric attendance, "NIT prevails", a pre-bid venue): the AI half
-of step 4 has to find those.
+On 30 Dec 2026, over the 16 bids in the key:
+
+- Rules: 327 of 332 facts correct, 0 wrong, 0 invented, 0 on a wrong page (found 98%).
+  The old reader (app/bidpdf.py) got 139 correct and 6 wrong. The 5 missing are
+  buyer-written conditions (salary as the first claim, biometric attendance, "NIT
+  prevails", a pre-bid venue): the AI's part has to find those.
+- The AI's checks, with a model that lies 4 ways (`evals.adversary`, 100 runs): 0
+  wrong, 0 invented, 0 on a wrong page. The same checks keep 259 of the key's 260
+  true facts that have a word-for-word quote; the one dropped has a quote cut short
+  in the key.
+- With the real model (`--ai`): not run yet, no test key.
 
 ## answer_key.csv
 
@@ -71,6 +82,12 @@ of 30 days; that bid's PDF has no payment line on any page, so the key keeps "no
 stated". A summary is a third opinion, never the answer. These rows carry
 `auto-check: poppler page text + team summary, 30-12-2026`. A "not stated" row is
 written only when its label appears nowhere in the document.
+
+On 30 Dec 2026 three rows were corrected, found by `evals.adversary`: GEM/2026/B/8199765
+(MSE and startup relaxation) and GEM/2026/B/8198371 (MSE relaxation) said "not stated",
+but the bids say "Yes | Complete". On these goods bids the label ends "for Years Of
+Experience" (no "and Turnover"), and poppler splits it across lines, so the first check
+did not see it. Their notes say so.
 
 The check found one mistake in the first draft: GeM-Bidding-10188671's payment terms
 were "not stated", but its Buyer Added Terms (page 11) has a payment clause. What
