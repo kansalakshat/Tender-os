@@ -1,0 +1,40 @@
+/* Tender synopsis: A4, in the layout of Tenderleo_Synopsis_Format_Template.pdf.
+   Used linked on the site and inlined in a downloaded copy. */
+@page { size: A4; margin: 14mm 14mm 16mm;
+  @bottom-left { content: "Tenderleo · Tender Synopsis";
+    font: 7pt "Inter", "DejaVu Sans", Arial, sans-serif; color: #5f6b7a; border-top: 1px solid #999; }
+  @bottom-right { content: "Page " counter(page); font: 7pt "Inter", "DejaVu Sans", Arial, sans-serif;
+    color: #5f6b7a; border-top: 1px solid #999; } }
+:root { --blue: #1565c0; --blue-ink: #0d47a1; --pale: #e8f0fb; --line: #c9d6e8; --ink: #1f2933; --muted: #5f6b7a; }
+* { box-sizing: border-box; }
+body.syn { margin: 0; color: var(--ink); background: #fff;
+  font: 9.5pt/1.4 "Inter", "DejaVu Sans", "Segoe UI", Arial, sans-serif; }
+.syn-page { max-width: 186mm; margin: 0 auto; padding: 6mm 0 10mm; }
+.syn-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+.syn-logo { width: 46px; height: 46px; flex: none; }
+.syn-kicker { margin: 0; color: var(--blue); font-weight: 700; font-size: 8pt; letter-spacing: .06em; }
+.syn-head h1 { margin: 2px 0 3px; font-size: 15pt; line-height: 1.25; color: #1a2433; }
+.syn-sub { margin: 0; color: var(--muted); font-size: 8.5pt; }
+.syn-boxes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 0 12px; }
+.syn-box { background: var(--blue); color: #fff; padding: 8px 10px; min-height: 58px; }
+.syn-box strong { display: block; font-size: 12pt; line-height: 1.2; }
+.syn-box span { display: block; font-size: 7.5pt; opacity: .9; margin-top: 4px; }
+h2 { color: var(--blue); font-size: 12pt; margin: 14px 0 5px; break-after: avoid; }
+table { width: 100%; border-collapse: collapse; margin: 0 0 4px; break-inside: auto; }
+tr { break-inside: avoid; }
+th, td { border: 1px solid var(--line); padding: 4px 7px; vertical-align: top; text-align: left; }
+.syn-kv th { width: 22%; background: var(--pale); font-weight: 700; }
+.syn-grid th { background: var(--blue); color: #fff; font-weight: 700; border-color: var(--blue); }
+.syn-grid td:first-child { width: 26%; }
+.syn-strong td { font-weight: 700; }
+.syn-none { color: var(--muted); }
+.pg { color: var(--muted); font-size: 7.5pt; white-space: nowrap; }
+.syn-list { margin: 0 0 4px; padding-left: 18px; }
+.syn-note { margin: 12px 0 0; padding: 8px 12px; border: 1px solid; break-inside: avoid; }
+.syn-note h3 { margin: 0 0 4px; font-size: 10pt; }
+.syn-note ul { margin: 0; padding-left: 18px; }
+.syn-suits { background: #eaf5ec; border-color: #a9d3b0; }
+.syn-watch { background: #fff6e0; border-color: #f0cf87; }
+.syn-made { color: var(--muted); font-size: 7.5pt; margin-top: 10px; }
+.syn-ref { color: var(--muted); font-size: 7.5pt; margin: 0 0 2px; }
+@media print { .syn-page { padding: 0; max-width: none; } }
