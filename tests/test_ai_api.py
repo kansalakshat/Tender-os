@@ -37,6 +37,7 @@ def env(session_factory, monkeypatch):
     for k in ("AI_PER_MINUTE", "AI_DAILY_LIMIT", "AI_GLOBAL_DAILY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("AI_FEATURES", "on")
     gen = Gen()
     store, blobs = st.MemoryStore(), st.MemoryBlobs()
     monkeypatch.setattr(routes, "clients", lambda cfg: (gm.FakeEmbedder(), gen))
@@ -333,3 +334,45 @@ def test_a_hidden_tenders_kept_synopsis_is_never_shown(syn_env, session_factory)
     sy.make(nine, source_name="Tenderleo", pdf=None, fetch_pdf=False, blobs=routes.synopsis_blobs())
     assert sy.cached(nine, blobs=routes.synopsis_blobs()) is not None
     assert as_(c, users["a"]).get("/tenders/9/synopsis").status_code == 404
+
+
+# ---- off by default: AI_FEATURES -------------------------------------------------------------------
+
+@pytest.mark.parametrize("value", ["", "off", "0", "no", "maybe"])
+def test_every_ai_route_is_not_there_until_switched_on(env, session_factory, monkeypatch, value):
+    """Merging changes nothing for users: no answer, no synopsis, no download, no
+    database write (not even a rate-limit row), whoever asks and whatever the key."""
+    from sqlalchemy import func, select
+    from app.models import RateLimit
+    c, users, gen = env
+    monkeypatch.setenv("AI_FEATURES", value)
+    fetched = []
+    monkeypatch.setattr(pl_for_synopsis, "gather", lambda t: fetched.append(t.id))
+    as_(c, users["a"])
+    s = session_factory()
+    before = s.execute(select(func.count()).select_from(RateLimit)).scalar()
+    for r in (post(c), c.post(SYN.format(7)), c.get("/tenders/7/synopsis")):
+        assert r.status_code == 404, r.text
+    c.cookies.clear()
+    assert post(c).status_code == 404                                 # signed out: the same, not a 401
+    assert s.execute(select(func.count()).select_from(RateLimit)).scalar() == before
+    assert gen.calls == 0 and fetched == []
+
+
+@pytest.mark.parametrize("value", ["on", "ON", "1", "true", "yes", " on "])
+def test_ai_features_on_in_any_usual_spelling(env, monkeypatch, value):
+    c, users, _ = env
+    monkeypatch.setenv("AI_FEATURES", value)
+    assert post(as_(c, users["a"])).status_code == 200
+
+
+def test_switching_off_hides_a_synopsis_already_made(syn_env, session_factory, monkeypatch):
+    c, users, _ = syn_env
+    with_doc(session_factory)
+    as_(c, users["a"])
+    assert c.post(SYN.format(7)).status_code == 200
+    assert c.get("/tenders/7/synopsis").status_code == 200
+    monkeypatch.setenv("AI_FEATURES", "off")
+    page = c.get("/tenders/7/synopsis")
+    assert page.status_code == 404 and "Not found" in page.text
+    assert c.post(SYN.format(7)).status_code == 404

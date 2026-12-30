@@ -13,7 +13,8 @@ and the synopsis (app/ai/synopsis.py), made once per tender and kept:
 
 Without GEMINI_API_KEY the synopsis is the rules' version (free), not a 503.
 
-Checks run cheapest first, so a refused request costs nothing: signed in (401),
+All of it is off until AI_FEATURES=on (404, as if not there). Then checks run
+cheapest first, so a refused request costs nothing: signed in (401),
 email verified (403), AI switched on (503), the per-minute limit (429), the tender
 exists and may be shown (404), the question is fine (400). Only then the pipeline,
 whose `on_spend` counts the daily limits (the person's and the whole site's) just
@@ -114,6 +115,17 @@ def _fail(status: int, detail: str, **headers) -> JSONResponse:
     return JSONResponse({"detail": detail}, status_code=status, headers=headers or None)
 
 
+def switched_on() -> bool:
+    """AI_FEATURES=on turns these routes on. Off (the default) they answer 404 as if
+    they were not there, before any sign-in check, database write or download: so
+    merging this code changes nothing for users until the setting is switched on.
+    GEMINI_API_KEY is a second, separate switch for the paid model."""
+    return os.getenv("AI_FEATURES", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+_OFF = "Not found."
+
+
 _REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")
 
 
@@ -128,6 +140,8 @@ def request_id(request: Request) -> str:
 def ask_tender(tender_id: TenderId, body: AskIn, request: Request, db: Session = Depends(get_db),
                user=Depends(current_user)):
     """Every answer and every refusal carries X-Request-ID, the id in its log line."""
+    if not switched_on():
+        return _fail(404, _OFF)
     rid = request_id(request)
     resp = _ask(tender_id, body, rid, db, user)
     if not isinstance(resp, JSONResponse):
@@ -196,6 +210,8 @@ def _who(user):
 
 @router.post("/ai/tenders/{tender_id}/synopsis")
 def make_synopsis(tender_id: TenderId, db: Session = Depends(get_db), user=Depends(current_user)):
+    if not switched_on():
+        return _fail(404, _OFF)
     refused = _who(user)
     if refused:
         return refused
@@ -229,6 +245,8 @@ def make_synopsis(tender_id: TenderId, db: Session = Depends(get_db), user=Depen
 @router.get("/tenders/{tender_id}/synopsis", response_class=HTMLResponse)
 def synopsis_page(tender_id: TenderId, db: Session = Depends(get_db), user=Depends(current_user)):
     """The printable synopsis. Only shows one already made: a GET never spends."""
+    if not switched_on():
+        return HTMLResponse("<!DOCTYPE html><title>Not found</title><p>Not found.</p>", status_code=404)
     refused = _who(user)
     if refused:
         return HTMLResponse(refused.body.decode(), status_code=refused.status_code)

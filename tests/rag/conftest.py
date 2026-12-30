@@ -26,6 +26,7 @@ def cfg(monkeypatch):
               "AI_PER_MINUTE", "AI_DAILY_LIMIT", "AI_GLOBAL_DAILY", "AI_SYNOPSIS_DAILY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("AI_FEATURES", "on")
     return settings()
 
 
