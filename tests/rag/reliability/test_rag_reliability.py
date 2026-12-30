@@ -243,6 +243,41 @@ def test_parallel_writes_of_one_file_never_fail_or_tear(tmp_path):
     assert not list(tmp_path.rglob("*.tmp*"))                        # no temp files left
 
 
+def test_a_file_busy_for_a_moment_is_written_and_read_on_a_retry(tmp_path, monkeypatch):
+    """What Windows does when another thread is replacing the same file."""
+    import os
+    blobs = st.FileBlobs(tmp_path)
+    real_replace, real_read = os.replace, type(tmp_path).read_bytes
+    fails = {"replace": 2, "read": 2}
+
+    def busy_replace(a, b):
+        if fails["replace"]:
+            fails["replace"] -= 1
+            raise PermissionError(13, "Access is denied")
+        return real_replace(a, b)
+
+    def busy_read(self):
+        if fails["read"]:
+            fails["read"] -= 1
+            raise PermissionError(13, "Access is denied")
+        return real_read(self)
+    monkeypatch.setattr(st.os, "replace", busy_replace)
+    monkeypatch.setattr(type(tmp_path), "read_bytes", busy_read)
+    blobs.put("ai/answers/501/y.json", b"{}")
+    assert blobs.get("ai/answers/501/y.json") == b"{}"
+    assert fails == {"replace": 0, "read": 0}
+
+
+def test_a_file_that_stays_busy_still_fails_loudly(tmp_path, monkeypatch):
+    def never(a, b):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(st.os, "replace", never)
+    monkeypatch.setattr(st, "_BUSY_TRIES", 3)
+    with pytest.raises(PermissionError):
+        st.FileBlobs(tmp_path).put("ai/x.json", b"{}")
+    assert not list(tmp_path.rglob("*.tmp"))                        # no temp file left behind
+
+
 # ---- the API never shows a trace ------------------------------------------------------------------------------
 
 def test_an_unexpected_bug_is_a_503_with_a_plain_message(api, monkeypatch):

@@ -15,6 +15,8 @@ import json
 import logging
 import os
 import tempfile
+import threading
+import time
 from array import array
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,19 +43,46 @@ class R2Blobs:
         r2.put(key, data, "application/json")
 
 
+# Windows will not replace or read a file while another thread is replacing it
+# ("Access is denied"), where Linux just does it. Writes to one file wait for each
+# other inside this process, and a busy file is tried again for a moment.
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_LOCK = threading.Lock()
+_BUSY_TRIES = 20
+
+
+def _lock(path: str) -> threading.Lock:
+    with _LOCKS_LOCK:
+        return _LOCKS.setdefault(path, threading.Lock())
+
+
+def _patient(fn):
+    for n in range(_BUSY_TRIES):
+        try:
+            return fn()
+        except PermissionError:
+            if n == _BUSY_TRIES - 1:
+                raise
+            time.sleep(0.005 * (n + 1))
+
+
 @dataclass
 class FileBlobs:
     root: Path
 
     def _path(self, key: str) -> Path:
-        p = (self.root / key).resolve()
-        if self.root.resolve() not in p.parents:
+        # Checked on the text of the path, not with resolve(): on Windows resolve()
+        # of a file being replaced can come back in another form and fail the check.
+        root = os.path.abspath(self.root)
+        p = os.path.normpath(os.path.join(root, key))
+        if p == root or os.path.commonpath([root, p]) != root:
             raise ValueError(f"bad key {key!r}")
-        return p
+        return Path(p)
 
     def get(self, key: str) -> bytes | None:
         p = self._path(key)
-        return p.read_bytes() if p.is_file() else None
+        with _lock(str(p)):
+            return _patient(lambda: p.read_bytes() if p.is_file() else None)
 
     def put(self, key: str, data: bytes) -> None:
         p = self._path(key)
@@ -64,7 +93,8 @@ class FileBlobs:
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
-            os.replace(tmp, p)
+            with _lock(str(p)):
+                _patient(lambda: os.replace(tmp, p))
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
