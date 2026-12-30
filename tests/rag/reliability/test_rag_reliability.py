@@ -24,15 +24,22 @@ def golden_gather(monkeypatch, golden_docs):
     return calls
 
 
+@pytest.fixture(autouse=True)
+def no_retry_pause(monkeypatch):
+    monkeypatch.setattr(pl, "_RETRY_PAUSE", 0)
+
+
 class BrokenEmbedder(gm.FakeEmbedder):
-    def __init__(self, fail_on=1):
+    """Fails on the calls numbered in `fail_on` (1-based) with `error`."""
+
+    def __init__(self, fail_on=(1,), error="Gemini HTTP 503: overloaded"):
         super().__init__()
-        self.fail_on, self.n = fail_on, 0
+        self.fail_on, self.error, self.n = set(fail_on), error, 0
 
     def embed(self, texts, task):
         self.n += 1
-        if self.n == self.fail_on:
-            raise gm.GeminiError("Gemini HTTP 503: overloaded")
+        if self.n in self.fail_on:
+            raise gm.GeminiError(self.error)
         return super().embed(texts, task)
 
 
@@ -44,24 +51,34 @@ def _ask(t, cfg, gen, store=None, embedder=None, cache=None, q="What is the EMD 
 # ---- embedding failures --------------------------------------------------------------------------
 
 def test_embedding_failure_while_indexing_saves_nothing_and_says_busy(golden_gather, golden_tender, cfg, recording):
-    gen, store = recording(), st.MemoryStore()
+    gen, store, e = recording(), st.MemoryStore(), BrokenEmbedder(fail_on=(1, 2))
     with pytest.raises(RagError, match="busy"):
-        _ask(golden_tender, cfg, gen, store, BrokenEmbedder(fail_on=1))
+        _ask(golden_tender, cfg, gen, store, e)
+    assert e.n == 2                                                          # tried twice, no more
     assert store.load(golden_tender.id) is None and gen.calls == []
 
 
 def test_embedding_failure_on_the_question_keeps_the_index(golden_gather, golden_tender, cfg, recording):
     gen, store = recording(), st.MemoryStore()
     with pytest.raises(RagError, match="busy"):
-        _ask(golden_tender, cfg, gen, store, BrokenEmbedder(fail_on=2))
+        _ask(golden_tender, cfg, gen, store, BrokenEmbedder(fail_on=(2, 3)))
     assert store.load(golden_tender.id) is not None and gen.calls == []
     assert _ask(golden_tender, cfg, gen, store).text                        # next try works, no rebuild
     assert golden_gather == [golden_tender.id]
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: a transient embedding 503/429 is not retried once before failing")
-def test_a_single_transient_embedding_error_is_retried(golden_gather, golden_tender, cfg, recording):
-    assert _ask(golden_tender, cfg, recording(), embedder=BrokenEmbedder(fail_on=1)).text
+@pytest.mark.parametrize("fail_on", [(1,), (2,)])                         # indexing, the question
+def test_a_single_transient_embedding_error_is_retried(golden_gather, golden_tender, cfg, recording, fail_on, logs):
+    e = BrokenEmbedder(fail_on=fail_on)
+    assert _ask(golden_tender, cfg, recording(), embedder=e).text
+    assert e.n == 3 and "trying once more" in logs.text
+
+
+def test_a_bad_embedding_request_is_not_retried(golden_gather, golden_tender, cfg, recording):
+    e = BrokenEmbedder(fail_on=(1,), error="Gemini HTTP 400: invalid argument")
+    with pytest.raises(RagError):
+        _ask(golden_tender, cfg, recording(), embedder=e)
+    assert e.n == 1
 
 
 # ---- the language model: failures, timeouts, fallback --------------------------------------------------

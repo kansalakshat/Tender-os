@@ -44,6 +44,21 @@ _STOP = set("the a an of to in on for and or is are what which who when how does
 
 
 _CITE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_RETRY_PAUSE = 0.5          # seconds before the one retry of a busy embedding call
+
+
+def _embed(embedder, texts: list[str], task: str) -> list[list[float]]:
+    """embedder.embed, tried once more after a short pause when Gemini is busy (429,
+    5xx, a timeout). Embeddings have no second model to fall back to, and one busy
+    moment should not cost the user their question. Other errors are not retried."""
+    try:
+        return embedder.embed(texts, task)
+    except GeminiError as exc:
+        if not _BUSY.search(str(exc)):
+            raise
+        log.warning("ai embed busy (%s), trying once more", exc)
+        time.sleep(_RETRY_PAUSE)
+        return embedder.embed(texts, task)
 
 
 def fix_citations(text: str, sources: list[Chunk]) -> tuple[str, list[int]]:
@@ -128,7 +143,7 @@ def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
     if not chunks:
         raise RagError("This tender has no text to answer from yet.")
     try:
-        vectors = embedder.embed([c.text for c in chunks], "RETRIEVAL_DOCUMENT")
+        vectors = _embed(embedder, [c.text for c in chunks], "RETRIEVAL_DOCUMENT")
     except GeminiError as exc:
         log.warning("ai index %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
@@ -266,7 +281,7 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
             return answer
     spend()
     try:
-        qvec = embedder.embed([q], "RETRIEVAL_QUERY")[0]
+        qvec = _embed(embedder, [q], "RETRIEVAL_QUERY")[0]
         sources = retrieve(index, q, qvec, cfg.top_k)
         t2 = time.monotonic()
         model = route(q, cfg)
