@@ -144,17 +144,86 @@ def test_a_profile_question_is_never_cached(docs_from, golden_tender, golden_doc
     assert len(gen.calls) == 2 and blobs.data == {}
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: cache entries have no expiry; they go stale only by hash")
+class Clock:
+    def __init__(self, t=1_800_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
 def test_cache_entries_expire(docs_from, golden_tender, golden_docs, cfg, recording):
     docs_from["docs"] = golden_docs
-    gen, cache, store = recording(), AnswerCache(st.MemoryBlobs()), st.MemoryStore()
+    gen, store, clock, blobs = recording(), st.MemoryStore(), Clock(), st.MemoryBlobs()
+    cache = AnswerCache(blobs, max_age_days=30, clock=clock)
     _ask(golden_tender, "What is the EMD?", cache, gen, cfg, store)
-    assert hasattr(cache, "ttl") and cache.ttl > 0
+    clock.t += 30 * 86400 - 60                                    # a minute before: still served
+    assert _ask(golden_tender, "What is the EMD?", cache, gen, cfg, store).cached
+    clock.t += 120                                                # a minute after: asked again
+    assert not _ask(golden_tender, "What is the EMD?", cache, gen, cfg, store).cached
+    assert len(gen.calls) == 2
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: no hook removes a tender's index and answers when it is purged")
-def test_deleting_a_tender_removes_its_index_and_answers():
-    assert hasattr(pl, "forget_tender")
+def test_cache_expiry_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("AI_CACHE_DAYS", "7")
+    assert AnswerCache(st.MemoryBlobs()).max_age_days == 7
+    monkeypatch.setenv("AI_CACHE_DAYS", "junk")
+    assert AnswerCache(st.MemoryBlobs()).max_age_days == 30
+
+
+def test_an_entry_with_no_date_is_a_miss_and_zero_days_never_expires(docs_from, golden_tender, golden_docs, cfg, recording):
+    docs_from["docs"] = golden_docs
+    gen, store, blobs, clock = recording(), st.MemoryStore(), st.MemoryBlobs(), Clock()
+    _ask(golden_tender, "What is the EMD?", AnswerCache(blobs, 0, clock), gen, cfg, store)
+    clock.t += 10 * 365 * 86400
+    assert _ask(golden_tender, "What is the EMD?", AnswerCache(blobs, 0, clock), gen, cfg, store).cached
+    for k, v in list(blobs.data.items()):                         # an entry from before saved_at
+        d = json.loads(v)
+        d.pop("saved_at")
+        blobs.data[k] = json.dumps(d).encode()
+    assert not _ask(golden_tender, "What is the EMD?", AnswerCache(blobs, 30, clock), gen, cfg, store).cached
+
+
+@pytest.mark.parametrize("kind", ["memory", "files"])
+def test_deleting_a_tender_removes_its_index_synopsis_and_answers(kind, tmp_path, docs_from, golden_tender,
+                                                                golden_docs, cfg, recording):
+    from app.ai.forget import forget_tenders
+    from app.models import Tender
+    docs_from["docs"] = golden_docs
+    blobs = st.MemoryBlobs() if kind == "memory" else st.FileBlobs(tmp_path)
+    store, cache, gen = st.IndexStore(blobs), AnswerCache(blobs), recording()
+    other = Tender(id=777, title="Other", external_ref="X/7", source_url="", raw_payload={})
+    for t in (golden_tender, other):
+        _ask(t, "What is the EMD?", cache, gen, cfg, store)
+        _ask(t, "What is the ePBG?", cache, gen, cfg, store)
+    blobs.put("ai/synopsis/v1/501.json", b"{}")
+    done = forget_tenders([golden_tender.id], blobs=blobs)
+    assert done == {"index": 1, "synopsis": 1, "answers": 2}
+    assert store.load(golden_tender.id) is None and blobs.get("ai/synopsis/v1/501.json") is None
+    assert cache.get(golden_tender.id, "x", "What is the EMD?") is None
+    assert store.load(777) is not None                            # the other tender is untouched
+    assert _ask(other, "What is the EMD?", cache, gen, cfg, store).cached
+    assert forget_tenders([golden_tender.id], blobs=blobs)["answers"] == 0      # twice is fine
+
+
+def test_forgetting_on_r2_deletes_the_keys_and_leaves_answers_to_expiry(monkeypatch):
+    from app import r2
+    from app.ai.forget import forget_tenders
+    deleted = []
+    monkeypatch.setattr(r2, "delete", deleted.append)
+    assert forget_tenders([501, 502], blobs=st.R2Blobs()) == {"index": 2, "synopsis": 2, "answers": None}
+    assert deleted == [st.key(501), "ai/synopsis/v1/501.json", st.key(502), "ai/synopsis/v1/502.json"]
+
+
+def test_a_store_that_is_down_does_not_stop_the_purge(monkeypatch, logs):
+    from app import r2
+    from app.ai.forget import forget_tenders
+
+    def down(key):
+        raise OSError("R2 down")
+    monkeypatch.setattr(r2, "delete", down)
+    assert forget_tenders([501], blobs=st.R2Blobs()) == {"index": 0, "synopsis": 0, "answers": None}
+    assert "ai forget index 501: OSError" in logs.text
 
 
 # ---- document fetch once per index ---------------------------------------------------------------------

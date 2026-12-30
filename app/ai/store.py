@@ -42,6 +42,9 @@ class R2Blobs:
     def put(self, key: str, data: bytes) -> None:
         r2.put(key, data, "application/json")
 
+    def delete(self, key: str) -> None:
+        r2.delete(key)
+
 
 # Windows will not replace or read a file while another thread is replacing it
 # ("Access is denied"), where Linux just does it. Writes to one file wait for each
@@ -99,6 +102,22 @@ class FileBlobs:
             Path(tmp).unlink(missing_ok=True)
             raise
 
+    def delete(self, key: str) -> None:
+        p = self._path(key)
+        with _lock(str(p)):
+            _patient(lambda: p.unlink(missing_ok=True))
+
+    def delete_prefix(self, prefix: str) -> int:
+        """Every file under the folder `prefix` ("ai/answers/501/"); how many went."""
+        folder = self._path(prefix.rstrip("/"))
+        gone = 0
+        for f in sorted(folder.rglob("*")) if folder.is_dir() else []:
+            if f.is_file():
+                with _lock(str(f)):
+                    _patient(lambda: f.unlink(missing_ok=True))
+                gone += 1
+        return gone
+
 
 @dataclass
 class MemoryBlobs:
@@ -109,6 +128,15 @@ class MemoryBlobs:
 
     def put(self, key: str, data: bytes) -> None:
         self.data[key] = data
+
+    def delete(self, key: str) -> None:
+        self.data.pop(key, None)
+
+    def delete_prefix(self, prefix: str) -> int:
+        doomed = [k for k in self.data if k.startswith(prefix)]
+        for k in doomed:
+            del self.data[k]
+        return len(doomed)
 
 
 def _writable(root: Path) -> bool:
@@ -193,6 +221,9 @@ class IndexStore:
     def save(self, index: Index) -> None:
         self.blobs.put(key(index.tender_id), index.to_json())
 
+    def delete(self, tender_id: int) -> None:
+        self.blobs.delete(key(tender_id))
+
 
 class R2Store(IndexStore):
     def __init__(self):
@@ -215,6 +246,9 @@ class MemoryStore:
 
     def save(self, index: Index) -> None:
         self.data[index.tender_id] = index.to_json()
+
+    def delete(self, tender_id: int) -> None:
+        self.data.pop(tender_id, None)
 
 
 def default_store():
