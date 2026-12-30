@@ -46,7 +46,9 @@ class Site:
 def env(monkeypatch):
     monkeypatch.setenv("PARTNER_FILES_URL", PARTNER)
     monkeypatch.setenv("CONTACT_EMAIL", "team@tenderleo.test")
-    monkeypatch.setattr(dc, "approved_hosts", lambda: {"files.partner.test", "bidplus.gem.gov.in"})
+    # These tests are about following links and reading files, on a test allowlist that
+    # approves these two hosts whole ("/"). The real allowlist's paths: test_ai_documents_paths.py.
+    monkeypatch.setattr(dc, "approved_paths", lambda: {"files.partner.test": ["/"], "bidplus.gem.gov.in": ["/"]})
     monkeypatch.setattr(dc.gem_pace, "wait", lambda: None)
     monkeypatch.setattr(dc.gem_pace, "answered", lambda: None)
     monkeypatch.setattr(dc.gem_pace, "dropped", lambda: None)
@@ -196,8 +198,8 @@ def test_the_real_allowlist_approves_gem_atc_files_only_where_meant():
 @pytest.fixture
 def with_fulfilment(env, monkeypatch):
     paced = []
-    monkeypatch.setattr(dc, "approved_hosts",
-                        lambda: {"files.partner.test", "bidplus.gem.gov.in", "fulfilment.gem.gov.in"})
+    monkeypatch.setattr(dc, "approved_paths", lambda: {"files.partner.test": ["/"], "bidplus.gem.gov.in": ["/"],
+                                                       "fulfilment.gem.gov.in": ["/contract/slafds"]})
     monkeypatch.setattr(dc.gem_pace, "wait", lambda: paced.append("wait"))
     monkeypatch.setattr(dc.gem_pace, "answered", lambda: paced.append("answered"))
     return paced

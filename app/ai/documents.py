@@ -7,8 +7,9 @@ Where they come from (the "doors"), in this order:
   3. the attachments the bid points to: raw_payload["links"] (app/bidpdf.extract_links,
      stored by enrich), or, when there are none, the links inside the bid PDF just read.
 
-Every request follows the project's rules: the host must be in
-config/approved_sources.yaml, its robots.txt must allow the path (unreachable means
+Every request follows the project's rules: the host and the path must be in
+config/approved_sources.yaml (path_problem: checked on the address as the server
+reads it, before anything is asked), its robots.txt must allow the path (unreachable means
 no), GeM's shared pace applies, Tenderleo's honest user agent is sent (no
 CONTACT_EMAIL, no request), redirects are not followed, and a file stops at FILE_MAX.
 GeM's general terms (the same PDF for every bid) are skipped.
@@ -57,8 +58,56 @@ class Gathered:
     status: list[dict] = field(default_factory=list)
 
 
-def approved_hosts() -> set[str]:
-    return set(load_approved_sources())
+def approved_paths() -> dict[str, list[str]]:
+    """host -> the path prefixes config/approved_sources.yaml approves for it. For a host
+    named by a setting (env:PARTNER_FILES_URL) the paths sit under that address's own path."""
+    out: dict[str, list[str]] = {}
+    for host, entry in load_approved_sources().items():
+        base = ""
+        if str(entry.get("domain", "")).startswith("env:"):
+            base = urlsplit(os.environ.get(entry["domain"][4:], "")).path.rstrip("/")
+        out[host] = [base + str(p) for p in entry.get("paths") or []]
+    return out
+
+
+def _under(path: str, prefix: str) -> bool:
+    """"/contract/slafds" covers itself and what is below it, not "/contract/slafdsX";
+    a prefix ending in "/" ("/showbidDocument/") covers what starts with it."""
+    if prefix in ("", "/"):
+        return True
+    if prefix.endswith("/"):
+        return path.startswith(prefix)
+    return path == prefix or path.startswith(prefix + "/")
+
+
+def path_problem(url: str) -> str | None:
+    """None when `url` is on an approved host AND under one of its approved paths, as
+    the server would read it; else why not. Checked before robots.txt or any request
+    (BUG-002, 30 Dec 2026: a path the host's entry does not list was fetched)."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return "not a valid address"
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("https", "http"):
+        return f"scheme {parts.scheme or '(none)'} is not allowed"
+    if parts.username or parts.password or "@" in parts.netloc:
+        return "an address with credentials in it is not fetched"
+    if port not in (None, 443 if parts.scheme == "https" else 80):
+        return f"port {port} is not allowed"
+    paths = approved_paths().get(host)
+    if paths is None:
+        return f"host {host} is not approved (config/approved_sources.yaml)"
+    raw = parts.path or "/"
+    path = unquote(raw)
+    segments = path.split("/")[1:]
+    if ("\\" in path or "//" in path or any(seg in (".", "..") for seg in segments)
+            or re.search(r"%2f|%5c", raw, re.I)):
+        return "the path is not plain (.., //, an encoded slash)"
+    if not any(_under(path, p) for p in paths):
+        return f"path {path[:60]} is not approved for {host} (config/approved_sources.yaml)"
+    return None
 
 
 def _filename(url: str) -> str:
@@ -106,8 +155,9 @@ def _why_not(url: str, ua: str, client: httpx.Client) -> str | None:
         return f"blocked: {exc}"
     if "admin.gem.gov.in" == host and "/gtc/" in parts.path:
         return "GeM's general terms, the same for every bid"
-    if host not in approved_hosts():
-        return f"host {host} is not approved (config/approved_sources.yaml)"
+    problem = path_problem(url)
+    if problem:
+        return problem
     rp = _robots.get(host)
     if rp is None:
         try:
