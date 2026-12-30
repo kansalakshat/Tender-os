@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 
 from typing import Annotated
 
@@ -72,9 +73,25 @@ def _limit(name: str, default: int) -> int:
 
 
 # Seams the tests replace: the Gemini clients, where indexes and answers are kept.
+# One pair of clients per process and settings: each holds an httpx connection pool,
+# and a new pair per request left two pools open after every question (a leak, and
+# a fresh TLS handshake to Gemini every time). httpx.Client is safe across threads.
+_CLIENTS: dict = {}
+_CLIENTS_LOCK = threading.Lock()
+
+
 def clients(cfg):
-    return (GeminiEmbedder(cfg.api_key, cfg.embed_model, cfg.embed_dim),
-            GeminiGenerator(cfg.api_key, thinking=cfg.thinking, timeout=cfg.timeout))
+    key = (cfg.api_key, cfg.embed_model, cfg.embed_dim, cfg.thinking, cfg.timeout)
+    with _CLIENTS_LOCK:
+        pair = _CLIENTS.get(key)
+        if pair is None:
+            for old in _CLIENTS.values():          # settings changed (a new key): close the old pools
+                for c in old:
+                    c.client.close()
+            _CLIENTS.clear()
+            pair = _CLIENTS[key] = (GeminiEmbedder(cfg.api_key, cfg.embed_model, cfg.embed_dim),
+                                    GeminiGenerator(cfg.api_key, thinking=cfg.thinking, timeout=cfg.timeout))
+        return pair
 
 
 def index_store():

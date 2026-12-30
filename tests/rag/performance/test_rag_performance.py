@@ -118,12 +118,31 @@ def test_concurrent_users_are_not_serialised(monkeypatch, golden_tender, golden_
     assert len(got) == 50 and secs < 2.5
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: routes.clients() opens new HTTP clients on every request and never closes them")
-def test_http_clients_are_reused_between_requests(cfg):
+@pytest.fixture
+def no_cached_clients(monkeypatch):
+    monkeypatch.setattr(routes, "_CLIENTS", {})
+    yield
+    for pair in routes._CLIENTS.values():
+        for c in pair:
+            c.client.close()
+
+
+def test_http_clients_are_reused_between_requests(cfg, no_cached_clients):
     a, b = routes.clients(cfg), routes.clients(cfg)
-    try:
-        assert a[1].client is b[1].client and a[0].client is b[0].client
-    finally:
-        for e, g in (a, b):
-            e.client.close()
-            g.client.close()
+    assert a[0] is b[0] and a[1] is b[1]
+    assert a[1].client is b[1].client and a[0].client is b[0].client
+
+
+def test_new_settings_close_the_old_clients(cfg, no_cached_clients):
+    from dataclasses import replace
+    old = routes.clients(cfg)
+    new = routes.clients(replace(cfg, api_key="another-test-key"))
+    assert new[1] is not old[1]
+    assert old[0].client.is_closed and old[1].client.is_closed
+    assert not new[1].client.is_closed and len(routes._CLIENTS) == 1
+
+
+def test_clients_from_many_threads_are_one_pair(cfg, no_cached_clients):
+    with ThreadPoolExecutor(16) as pool:
+        pairs = list(pool.map(lambda _: routes.clients(cfg), range(64)))
+    assert len({id(p[1]) for p in pairs}) == 1
