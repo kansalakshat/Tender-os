@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from .chunk import DOCUMENT, Chunk, Doc, chunk_documents, details_text, source_hash
+from . import conflicts
 from .documents import gather, transient
 from .config import Settings, cost_usd, settings as current_settings
 from .errors import RagError
@@ -86,6 +87,21 @@ _SENTENCE = re.compile(r"(?<=[.!?\u0964])\s+")
 _PAGE_REF = re.compile(r"\b(?:pages?|p\.)\s*\d+(?:\s*(?:-|to|,|and)\s*\d+)*", re.I)
 
 
+_CLOCK = re.compile(r"\b(\d{1,2})(?:[:.](\d{2}))?\s*([AaPp])\.?\s*[Mm]\b\.?")
+
+
+def _clock24(text: str) -> str:
+    """'2 PM' and '2:30 pm' as the documents write them, 14:00 and 14:30: the prompt
+    asks for readable dates, and a time read out in 12-hour form is the same figure."""
+    def one(m):
+        h, mins, half = int(m.group(1)), m.group(2) or "00", m.group(3).lower()
+        if not 1 <= h <= 12:
+            return m.group(0)
+        h = (0 if h == 12 else h) + (12 if half == "p" else 0)
+        return f"{h:02d}:{mins}"
+    return _CLOCK.sub(one, text)
+
+
 def _cites(text: str) -> list[int]:
     return [int(n) for m in _CITE.finditer(text) for n in re.findall(r"\d+", m.group(1))]
 
@@ -104,7 +120,7 @@ def ground(text: str, sources: list[Chunk], allowed: str = "") -> tuple[str, int
         kept = []
         for i, claim in enumerate(parts):
             cited = _cites(claim) or next((c for c in (_cites(x) for x in parts[i + 1:]) if c), [])
-            said = numbers(_PAGE_REF.sub(" ", _CITE.sub(" ", claim))) - ok_anyway
+            said = numbers(_clock24(_PAGE_REF.sub(" ", _CITE.sub(" ", claim)))) - ok_anyway
             if said:
                 backed = set()
                 for n in cited:
@@ -395,6 +411,14 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
         sources = pick(index, ranked, cfg.top_k)
         score_of = {c.id: sc for sc, c in ranked}
         t2 = time.monotonic()
+        if conflicts.asks_who_won(q) and not conflicts.speaks_of_award(sources):
+            # Who won is never in a tender's own bid documents: no model call.
+            answer = Answer(conflicts.NOT_IN_DOCUMENTS, "", sources, PROMPT_VERSION,
+                            timings={"index_ms": round((t1 - t0) * 1000), "retrieve_ms": round((t2 - t1) * 1000)},
+                            pdf_status=index.pdf_status, request_id=request_id,
+                            scores=[round(score_of[c.id], 3) for c in sources])
+            _log(tender, answer, q)
+            return answer
         model = route(q, cfg)
         prompt = build(q, sources, profile)
         fallback_from = ""
@@ -418,6 +442,9 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
         text = UNSUPPORTED                    # nothing true is left to say
     elif removed and not _CITE.search(text) and _CITE.search(got.text):
         text = UNSUPPORTED                    # what is left cites nothing: it was the claims that went
+    text, superseded = conflicts.supersede(text, sources, q)   # a corrigendum's newer value, cited to it
+    if superseded:
+        log.info("ai ask %s: %d newer value(s) from a corrigendum added", tender.id, superseded)
     text, cited = fix_citations(text, sources)
     answer = Answer(clean_answer(text), got.model, sources, PROMPT_VERSION, got.tokens_in,
                     got.tokens_out,

@@ -120,3 +120,15 @@ def test_the_borrowed_citation_must_still_hold_the_figure(gathered, golden_tende
 def test_page_numbers_are_references_not_figures(gathered, golden_tender, cfg, recording):
     gen = recording(reply=lambda p: "The EMD is on page 2 of the bid document [%d]." % n_of(p, "EMD Amount"))
     assert "page 2" in ask(golden_tender, cfg, gen).text
+
+
+@pytest.mark.parametrize("said,kept", [
+    ("The bid closes at 2 PM [1].", True), ("The bid closes at 2:00 pm [1].", True),
+    ("The bid closes at 14:00 [1].", True), ("The bid closes at 3 PM [1].", False),
+    ("The bid closes at 2 AM [1].", False), ("Opening is at 11 AM [1].", False),
+])
+def test_a_time_in_12_hour_form_is_the_same_figure(said, kept):
+    from app.ai.chunk import Chunk
+    src = [Chunk("c1", "Bid document", 1, "Bid End Date/Time 07-12-2026 14:00:00")]
+    _text, removed = pl.ground(said, src)
+    assert (removed == 0) is kept

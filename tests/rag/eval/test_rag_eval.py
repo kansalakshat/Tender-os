@@ -92,9 +92,9 @@ def test_conflict_retrieval_brings_both_versions(report, golden):
             assert row["context_recall"] == 1.0
 
 
-@pytest.mark.xfail(strict=True, reason="GAP: no retrieval-score threshold; an off-topic question still gets "
-                                       "the 'best' chunk, and only the model can refuse (see 'winner')")
 def test_every_unanswerable_question_is_refused_offline(report):
+    """Was a strict xfail ('winner' answered from the best chunk). Fixed on the evidence
+    (app/ai/conflicts.py): who won is refused unless a retrieved source speaks of an award."""
     assert not [r["id"] for r in report.rows if r["id"] in ("winner", "fee", "pune", "insurance")
                 and r["refusal_accuracy"] == 0.0]
 

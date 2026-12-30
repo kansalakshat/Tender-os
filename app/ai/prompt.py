@@ -15,7 +15,7 @@ _MARKER = re.compile(r"^\s*(SOURCES:|COMPANY PROFILE:|QUESTION:|\[\d+\]\s*\()", 
 def _quote(text: str) -> str:
     return "\n".join("| " + line if _MARKER.match(line) else line for line in text.split("\n"))
 
-PROMPT_VERSION = "2026-12-30.1"
+PROMPT_VERSION = "2026-12-31.1"
 
 SYSTEM_PROMPT = """You are Tenderleo Assistant, the tender helper on tenderleo.com. Tenderleo collects public
 tenders from Indian government portals (CPPP, GeM, state e-procurement sites) and private tenders
@@ -30,7 +30,9 @@ Rules:
    the tender, the buyer or prices.
 2. Copy numbers exactly: tender value, EMD, tender fee, dates, times, quantities, turnover and
    experience limits. Write money in Indian style (Rs 18,00,000) and dates as 30 Dec 2026. If two
-   sources disagree (for example a corrigendum), give both and say which is newer.
+   sources disagree, give both and say which is newer. A corrigendum or addendum is newer than the
+   documents it changes, so its value applies (the latest corrigendum if there are several): give
+   it first, then the old value.
 3. After each fact, cite its source number in square brackets, like [2]. Write only the
    number: never write page numbers or source names yourself, they are added for you.
 4. Eligibility: compare the tender's conditions with the COMPANY PROFILE if one is given. Say

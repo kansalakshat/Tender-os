@@ -565,7 +565,7 @@ def test_citations_out_of_range_are_dropped_and_pages_come_from_the_code():
 
 def test_the_prompt_asks_for_numbers_only():
     from app.ai import prompt
-    assert prompt.PROMPT_VERSION == "2026-12-30.1"
+    assert prompt.PROMPT_VERSION == "2026-12-31.1"           # rule 2: a corrigendum's value applies
     assert "never write page numbers" in prompt.SYSTEM_PROMPT
 
 
