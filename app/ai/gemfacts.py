@@ -117,7 +117,8 @@ def read(pages: list[str]) -> dict[str, Fact]:
         if unit:
             return round(n * _UNITS[unit])
         return round(n) if n >= 1000 else None
-    turnover_re = (r"Minimum Average Annual Turnover of the bidder\s*\(?\s*For the last 3 Financial Years\s*\)?"
+    # "(For the last 3 Financial Years)" on most bids, "For 3 Years" on some.
+    turnover_re = (r"Minimum Average Annual Turnover of the bidder\s*\(?\s*For (?:the last )?3 (?:Financial )?Years\s*\)?"
                    r"\s*(\d[\d,]*(?:\.\d+)?)\s*(Lakhs|Lakh|Lac|Crore|Cr)?\b")
     put("turnover_rs", turnover_re, turnover)
     put("turnover_text", turnover_re,
@@ -143,17 +144,21 @@ def read(pages: list[str]) -> dict[str, Fact]:
     put("clarification_days",
         r"Time allowed for Technical Clarifications during technical evaluation\s*(\d{1,2})\s*Days",
         lambda m: int(m.group(1)))
-    put("estimated_value", r"Estimated Bid Value in INR\s*\(?Inclusive of all taxes\)?\s*(\d[\d,]*)",
-        lambda m: _int(m.group(1)))
+    # "Estimated Bid Value in INR (Inclusive of all taxes)" or just "Estimated Bid Value";
+    # paise are kept (409004.52).
+    put("estimated_value", r"Estimated Bid Value(?:\s*in INR)?\s*(?:\(?\s*Inclusive of all taxes\s*\)?)?\s*"
+        r"(\d[\d,]*(?:\.\d{1,2})?)\b",
+        lambda m: float(m.group(1).replace(",", "")) if "." in m.group(1) else _int(m.group(1)))
     put("payment_terms", r"Payment Timelines" + text_value)
     put("evaluation_method", r"Evaluation Method" + text_value)
     put("price_breakup", r"Price Breakup Required\s*(Yes|No)\b", lambda m: _yes(m.group(1)))
-    put("emd_required", r"EMD Detail\s*/\s*Required\s*(No)\b", lambda m: False)
+    _FOOTER = r"(?:\d{1,2}\s*/\s*\d{1,2}\s*)?"          # a page break between label and value
+    put("emd_required", r"EMD Detail\s*" + _FOOTER + r"(?:/\s*)+Required\s*(No)\b", lambda m: False)
     put("emd_rs", r"EMD Amount\s*(\d[\d,]*)", lambda m: _int(m.group(1)))
     if "emd_rs" in out:
         out["emd_required"] = Fact(True, out["emd_rs"].page)
     put("emd_bank", r"EMD Detail\s*/\s*Advisory Bank" + text_value)
-    put("epbg_required", r"ePBG Detail\s*(?:\d{1,2}\s*/\s*\d{1,2}\s*)?/\s*Required\s*(No)\b", lambda m: False)
+    put("epbg_required", r"ePBG Detail\s*" + _FOOTER + r"(?:/\s*)+Required\s*(No)\b", lambda m: False)
     put("epbg_percent", r"ePBG Percentage\s*\(?%?\)?\s*%?\s*(\d{1,2}(?:\.\d+)?)", lambda m: float(m.group(1)))
     put("epbg_months", r"Duration of ePBG required\s*\(?Months\)?\s*\.?\s*(\d{1,3})", lambda m: int(m.group(1)))
     if "epbg_percent" in out and "epbg_required" not in out:
@@ -194,4 +199,7 @@ def read(pages: list[str]) -> dict[str, Fact]:
     if items:
         out["items"] = Fact(items[:12], first)
     put("option_clause_pct", r"OPTION CLAUSE\s*\(?(\d{1,3})\s*%", lambda m: int(m.group(1)))
+    # The buyer's own wording: "Generic OPTION CLAUSE: ... up to 25 percent of bid quantity".
+    put("option_clause_pct", r"OPTION CLAUSE\b[^/]{0,200}?\bup to\s*(\d{1,3})\s*(?:%|per\s*cent)",
+        lambda m: int(m.group(1)))
     return out

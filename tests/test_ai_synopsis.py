@@ -356,3 +356,11 @@ def test_a_goods_bid_without_ai_still_has_a_clear_heading(cfg, monkeypatch):
     s = make(tender(title="GeM-Bidding-10147717"))
     assert s["title"] == ("DC EV Charging Station Q2, AC EV Charging Station Q2 – "
                           "Nuclear Power Corporation Of India Limited – 1 Year")
+
+
+def test_money_keeps_the_paise_the_document_prints():
+    from app.ai.synopsis import inr
+    assert inr(2967962.79) == "₹29,67,962.79"          # GeM-Bidding-10078170, not rounded to ...963
+    assert inr(409004.52) == "₹4,09,004.52"
+    assert inr(1952971) == inr(1952971.0) == "₹19,52,971"
+    assert inr(999.5) == "₹999.50" and inr(100000) == "₹1,00,000"

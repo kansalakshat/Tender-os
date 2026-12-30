@@ -178,7 +178,15 @@ def normalize(name: str, value):
     if kind == "period":
         parts = [(int(n), u.lower()) for n, u in _PERIOD.findall(str(value))]
         return tuple(parts) if parts else _BAD
-    words = re.findall(r"[a-z0-9]+", str(value).lower())
+    return _words(value)
+
+
+def _words(value):
+    """Text as a set of words, spelling aside: "on-line" is "online", "bills" is
+    "bill". A different number or word is still different."""
+    s = re.sub(r"(?<=[a-z])-(?=[a-z])", "", str(value).lower())
+    words = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") and not w[:-1].isdigit() else w
+             for w in re.findall(r"[a-z0-9]+", s)]
     return frozenset(words) if words else _BAD
 
 

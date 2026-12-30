@@ -153,3 +153,52 @@ def test_gem_search_text_is_cut_from_the_item_category():
     f = gf.read(["Bid Number : GEM/2026/B/1 /Item Category Drum Complete fitted F/37kw Tugger Haulage , Gear Box "
                  "Complete GeMARPTS Searched Strings used in GeMARPTS gear /"])
     assert v(f, "item_category") == "Drum Complete fitted F/37kw Tugger Haulage , Gear Box Complete"
+
+
+# ---- label variants found on the answer key (30 Dec 2026) ------------------------------------------
+# Each text below is the flattened wording of one real bid, cut to the label.
+
+def _one(*pages):
+    head = "Bid Number : GEM/2026/B/8000001 /Dated: 19-11-2026 "
+    return gf.read([head + pages[0], *pages[1:]])
+
+
+def test_estimated_value_without_in_inr_and_with_paise():
+    f = _one("/ Estimated Bid Value 409004.52 Payment Timelines Payments shall be made")       # GEM/2026/B/8199765
+    assert f["estimated_value"].value == 409004.52
+    f = _one("/ Estimated Bid Value 4000000 Payment Timelines Payments shall be made")         # GEM/2026/B/8060040
+    assert f["estimated_value"].value == 4000000
+
+
+def test_turnover_label_for_3_years():
+    f = _one("/Minimum Average Annual Turnover of the bidder For 3 Years 20 Lakh s /OEM Average Turnover "
+             "Last 3 Years 150 Lakh s / /%Years of Past Experience")                          # GEM/2026/B/8060040
+    assert f["turnover_rs"].value == 2_000_000                     # the bidder's, not the OEM's 150 Lakh
+
+
+def test_option_clause_in_the_buyers_own_words():
+    f = _one("x", "/Buyer Added Bid Specific Terms and Conditions 1. Generic OPTION CLAUSE: The Purchaser reserves "
+                  "the right to increase or decrease the quantity to be ordered up to 25 percent of bid quantity")
+    assert f["option_clause_pct"].value == 25 and f["option_clause_pct"].page == 2
+
+
+def test_option_clause_needs_its_own_number():
+    f = _one("OPTION CLAUSE applies as per GTC /Bid to RA enabled No / 25 percent of bid quantity")
+    assert "option_clause_pct" not in f
+
+
+def test_emd_not_required_across_a_page_break():
+    f = _one("/Mediation Clause No /Bid Details /EMD Detail 3 / 12", "/Required No /ePBG Detail /Advisory Bank "
+             "State Bank of India % /ePBG Percentage % 5.00")                                  # GEM/2026/B/8199765
+    assert f["emd_required"].value is False and f["emd_required"].page == 1
+    assert "emd_rs" not in f and f["epbg_percent"].value == 5.0
+
+
+def test_epbg_not_required_with_an_empty_cell():
+    f = _one("/EMD Amount 16800 /ePBG Detail / /Required No a . /EMD EXEMPTION: The bidder")    # GEM/2026/B/8214737
+    assert f["epbg_required"].value is False and f["emd_rs"].value == 16800
+
+
+def test_a_required_emd_is_not_read_as_not_required():
+    f = _one("/EMD Detail /Advisory Bank State Bank of India /EMD Amount 50000 /ePBG Detail /Required No")
+    assert f["emd_required"].value is True and f["emd_rs"].value == 50000

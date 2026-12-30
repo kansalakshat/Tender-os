@@ -50,14 +50,17 @@ _CITE = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
 def inr(n) -> str:
-    """₹ with Indian grouping: 1952971 -> ₹19,52,971."""
-    s = str(int(round(float(n))))
+    """₹ with Indian grouping: 1952971 -> ₹19,52,971. Paise the document prints are
+    kept (409004.52 -> ₹4,09,004.52), never rounded into another rupee figure."""
+    n = round(float(n), 2)
+    paise = round(abs(n) * 100) % 100
+    s = str(int(abs(n)))
     head, tail = s[:-3], s[-3:]
     groups = []
     while len(head) > 2:
         groups.insert(0, head[-2:])
         head = head[:-2]
-    return "₹" + ",".join(([head] if head else []) + groups + [tail])
+    return "₹" + ",".join(([head] if head else []) + groups + [tail]) + (f".{paise:02d}" if paise else "")
 
 
 def lakh(n) -> str:

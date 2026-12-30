@@ -218,3 +218,27 @@ def test_no_pages_scores_values_only(key, tmp_path):
         w.writerow(sc.COLUMNS)
         w.writerows(KEY)
     assert sc.main([str(keyfile), str(rec)]) == 1 and sc.main([str(keyfile), str(rec), "--no-pages"]) == 0
+
+
+# ---- text spelling (30 Dec 2026: "on-line submission of bills") ---------------------------------------
+
+@pytest.mark.parametrize("expected,got", [
+    ("within 10 days of SDAC and online bill submission",
+     "Payments within 10 days of issue of SDAC and on-line submission of bills"),
+    ("Bill sent by e-mail", "bills are sent by email"),
+])
+def test_text_spelling_does_not_make_a_fact_wrong(expected, got):
+    assert sc.same("payment_terms", expected, got)
+
+
+@pytest.mark.parametrize("expected,got", [
+    ("within 10 days of SDAC", "within 21 days of SDAC"),           # a different number
+    ("salaries wages first claim", "salaries paid monthly"),         # a missing word
+    ("biometric attendance", "manual attendance register"),
+])
+def test_text_with_a_different_word_or_number_is_still_wrong(expected, got):
+    assert not sc.same("payment_terms", expected, got)
+
+
+def test_plurals_and_hyphens_only():
+    assert sc._words("on-line bills days class 2026s") == frozenset({"online", "bill", "day", "class", "2026s"})

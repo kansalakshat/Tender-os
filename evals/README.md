@@ -16,6 +16,21 @@ python -m evals.scorer evals/answer_key.csv records.json --min-found 0.9
 {"GEM/2026/B/8293735": {"emd_rs": {"value": 50000, "page": 2}, "experience_years": {"value": null}}}
 ```
 
+## The free rules (step 4, first half)
+
+`app/ai/gemfacts.py` reads GeM's bid form by rules, with no AI. To check it:
+
+```
+python -m evals.rules_records <folder of the bid PDFs> records.json
+python -m evals.scorer evals/answer_key.csv records.json
+```
+
+On 30 Dec 2026, over the 16 bids in the key: 327 of 332 facts correct, 0 wrong,
+0 invented, 0 wrong page, 5 missing (found 98%). The old reader (app/bidpdf.py)
+got 139 correct and 6 wrong. The 5 missing are buyer-written conditions (salary as
+the first claim, biometric attendance, "NIT prevails", a pre-bid venue): the AI half
+of step 4 has to find those.
+
 ## answer_key.csv
 
 One row per fact, checked by a person against the document.
