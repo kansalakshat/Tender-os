@@ -426,7 +426,8 @@ def _same(field: str, a, b) -> bool:
     if kind == "text":
         return True
     if kind == "yesno":
-        return str(a).strip().lower()[:2].startswith(str(b).strip().lower()[:2])
+        yes = lambda v: v if isinstance(v, bool) else str(v).strip().lower().startswith("yes")  # noqa: E731
+        return yes(a) == yes(b)
     na, nb = str(a).lower().startswith("not required"), str(b).lower().startswith("not required")
     return na == nb and _numbers(str(a)) == _numbers(str(b))
 
@@ -476,6 +477,11 @@ def merge(rules: dict, data: dict, sources: list[Chunk]) -> tuple[dict, list[dic
         old = facts[field]
         if _same(field, old["value"], fact["value"]):
             continue                          # the same value said again, or words around a rule's text
+        if old["how"] == "rule" and chunk.source == old.get("file", DOCUMENT):
+            # The rules read the form word for word: the AI reading the same document
+            # otherwise is a misreading, not a second document that disagrees.
+            dropped.append({"field": field, "why": "the bid document's form already says it"})
+            continue
         if old["how"] == "ai":
             dropped.append({"field": field, "why": "a second AI value for one field"})
             continue

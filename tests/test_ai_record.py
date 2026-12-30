@@ -381,6 +381,28 @@ def test_the_same_value_again_is_not_a_conflict_and_text_never_is(cfg):
     assert r["conflicts"] == [] and r["facts"]["payment_terms"]["how"] == "rule"
 
 
+def test_the_ai_reading_the_bid_form_otherwise_is_dropped_not_a_conflict(cfg):
+    """Found on real bids: a value from the bid document itself that differs from the
+    rules ("EMD Amount 30525 ... 4") is a misreading of the form, not a second document."""
+    quote = "Additional EMD Amount 60000 for the second lot"
+
+    def make(p):
+        return {"facts": [fact(p, "emd_rs", "60000", quote)]}
+    bid = Doc(DOCUMENT, [P1, P2, P3 + " " + quote + " of the same bid, payable online."])
+    r = build(d=[bid], model=Model(make), cfg=cfg)
+    assert r["conflicts"] == [] and r["facts"]["emd_rs"]["value"] == 50000 and r["dropped"] == 1
+
+
+@pytest.mark.parametrize("ai_value", ["No", "no, not enabled"])
+def test_no_and_false_are_the_same_answer(cfg, ai_value):
+    page = "Section: Reverse auction. Bid to RA enabled No for this tender as decided by the competent authority."
+
+    def make(p):
+        return {"facts": [fact(p, "reverse_auction", ai_value, "Bid to RA enabled No for this tender")]}
+    r = build(d=docs(Doc("Attachment: ATC", [page])), model=Model(make), cfg=cfg)
+    assert r["facts"]["reverse_auction"]["value"] is False and r["conflicts"] == []
+
+
 def test_a_yes_no_disagreement_is_a_conflict(cfg):
     page = "Section: Reverse auction. Bid to RA enabled Yes for this tender as decided by the competent authority."
 
