@@ -114,3 +114,18 @@ def private_gem_pace(monkeypatch, tmp_path):
 def private_activity_dir(monkeypatch, tmp_path):
     """Crawls in tests beat too; they must not show on a real admin page."""
     monkeypatch.setattr("app.activity.DIR", tmp_path / "activity")
+
+
+@pytest.fixture(autouse=True)
+def no_real_network(request, monkeypatch):
+    """No test reaches the internet: a real request fails at once. Tests that need
+    answers use httpx.MockTransport, which this does not touch. Only tests marked
+    `live` (and run with RUN_LIVE_AI=1) may go out."""
+    import httpx
+
+    if request.node.get_closest_marker("live"):
+        return
+
+    def refuse(self, request):
+        raise AssertionError(f"a test tried the real network: {request.url}")
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
