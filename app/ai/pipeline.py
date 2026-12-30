@@ -19,13 +19,14 @@ import logging
 import math
 import re
 import time
+import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from .chunk import DOCUMENT, Chunk, Doc, chunk_documents, details_text, source_hash
 from .documents import gather
-from .config import Settings, settings as current_settings
+from .config import Settings, cost_usd, settings as current_settings
 from .errors import RagError
 from .guard import MAX_QUESTION, check_question, clean_answer  # noqa: F401 -- re-exported
 from .gemini import FakeEmbedder, FakeGenerator, GeminiEmbedder, GeminiError, GeminiGenerator
@@ -89,6 +90,8 @@ class Answer:
     fallback_from: str = ""
     cached: bool = False
     pdf_status: str = ""                                 # of the index it came from
+    request_id: str = ""
+    scores: list = field(default_factory=list)          # retrieval score of each source, in order
 
     @property
     def references(self) -> list[str]:
@@ -223,9 +226,14 @@ def rank(index: Index, question: str, qvec: list[float]) -> list[tuple[float, Ch
 
 def retrieve(index: Index, question: str, qvec: list[float], k: int) -> list[Chunk]:
     """The tender details (always) and the k best chunks, in document order."""
+    return pick(index, rank(index, question, qvec), k)
+
+
+def pick(index: Index, ranked: list[tuple[float, Chunk]], k: int) -> list[Chunk]:
+    """retrieve's choice from chunks already ranked."""
     pinned = [c for c in index.chunks if c.page is None][:1]      # the details, always
     out = list(pinned)
-    for _score, c in rank(index, question, qvec):
+    for _score, c in ranked:
         if len(out) >= k + len(pinned):
             break
         if c not in out:
@@ -244,7 +252,8 @@ def route(question: str, cfg: Settings) -> str:
 # ---- answering ---------------------------------------------------------------------------
 
 def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings | None = None,
-        embedder=None, generator=None, fake: bool = False, cache=None, on_spend=None) -> Answer:
+        embedder=None, generator=None, fake: bool = False, cache=None, on_spend=None,
+        request_id: str = "") -> Answer:
     """Answers `question` about `tender` from its own documents. The caller decides
     who may ask about which tender (RBAC) before calling this.
 
@@ -253,6 +262,7 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
     embedding the question); the daily limits raise RagError from it, so a cached
     answer never uses up anyone's quota."""
     cfg = cfg or current_settings()
+    request_id = request_id or uuid.uuid4().hex[:16]
     q = check_question(question)
     if embedder is None or generator is None:
         e, g = _clients(cfg, fake)
@@ -276,13 +286,15 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
             answer = Answer(hit["text"], hit["model"], hit["sources"], hit.get("prompt_version", ""),
                             cited=hit["cited"], fallback_from=hit.get("fallback_from", ""),
                             cached=True, pdf_status=index.pdf_status,
-                            timings={"index_ms": round((t1 - t0) * 1000)})
+                            timings={"index_ms": round((t1 - t0) * 1000)}, request_id=request_id)
             _log(tender, answer, q)
             return answer
     spend()
     try:
         qvec = _embed(embedder, [q], "RETRIEVAL_QUERY")[0]
-        sources = retrieve(index, q, qvec, cfg.top_k)
+        ranked = rank(index, q, qvec)
+        sources = pick(index, ranked, cfg.top_k)
+        score_of = {c.id: sc for sc, c in ranked}
         t2 = time.monotonic()
         model = route(q, cfg)
         prompt = build(q, sources, profile)
@@ -307,7 +319,8 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
                     got.tokens_out,
                     {"index_ms": round((t1 - t0) * 1000), "retrieve_ms": round((t2 - t1) * 1000),
                      "generate_ms": round((t3 - t2) * 1000)}, cited, fallback_from,
-                    pdf_status=index.pdf_status)
+                    pdf_status=index.pdf_status, request_id=request_id,
+                    scores=[round(score_of[c.id], 3) for c in sources])
     if use_cache and answer.text:
         cache.put(tender.id, index.source_hash, q, answer, version)
     _log(tender, answer, q)
@@ -315,9 +328,13 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
 
 
 def _log(tender, answer: Answer, q: str) -> None:
+    # cost_usd is the answering model call only (embeddings are not counted); 0 when
+    # the answer came from the cache, null when the model's price is not known.
+    cost = 0.0 if answer.cached else cost_usd(answer.model, answer.tokens_in, answer.tokens_out)
     log.info("%s", json.dumps({
-        "event": "ai.ask", "tender_id": tender.id, "model": answer.model,
+        "event": "ai.ask", "request_id": answer.request_id, "tender_id": tender.id, "model": answer.model,
         "prompt": answer.prompt_version, "chunks": [c.id for c in answer.sources],
         "cited": answer.cited, "fallback_from": answer.fallback_from, "cached": answer.cached,
-        "pdf": answer.pdf_status, "tokens_in": answer.tokens_in, "tokens_out": answer.tokens_out,
+        "scores": answer.scores, "pdf": answer.pdf_status, "tokens_in": answer.tokens_in,
+        "tokens_out": answer.tokens_out, "cost_usd": cost,
         "question_chars": len(q), **answer.timings}))

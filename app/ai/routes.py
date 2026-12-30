@@ -2,7 +2,9 @@
 
     POST /ai/tenders/{tender_id}/ask    {"question": "What is the EMD?"}
     200 {"answer", "sources": [{"n", "label", "page"}], "model", "cached",
-         "documents", "prompt_version"}
+         "documents", "prompt_version", "request_id"}
+
+Every answer and refusal has an X-Request-ID header, the same id as its log line.
 
 and the synopsis (app/ai/synopsis.py), made once per tender and kept:
 
@@ -30,7 +32,9 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
+import uuid
 
 from typing import Annotated
 
@@ -110,9 +114,29 @@ def _fail(status: int, detail: str, **headers) -> JSONResponse:
     return JSONResponse({"detail": detail}, status_code=status, headers=headers or None)
 
 
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{8,64}")
+
+
+def request_id(request: Request) -> str:
+    """The caller's X-Request-ID when it is a plain token (Vercel and proxies send one),
+    else a new one. Anything else (newlines, a long string) is not copied into logs."""
+    got = (request.headers.get("x-request-id") or "").strip()
+    return got if _REQUEST_ID.fullmatch(got) else uuid.uuid4().hex[:16]
+
+
 @router.post("/ai/tenders/{tender_id}/ask")
 def ask_tender(tender_id: TenderId, body: AskIn, request: Request, db: Session = Depends(get_db),
                user=Depends(current_user)):
+    """Every answer and every refusal carries X-Request-ID, the id in its log line."""
+    rid = request_id(request)
+    resp = _ask(tender_id, body, rid, db, user)
+    if not isinstance(resp, JSONResponse):
+        resp = JSONResponse(resp)
+    resp.headers["X-Request-ID"] = rid
+    return resp
+
+
+def _ask(tender_id, body, rid, db, user):
     if user is None:
         return _fail(401, "Please sign in to ask the AI about a tender.")
     if not user.email_verified:
@@ -142,11 +166,11 @@ def ask_tender(tender_id: TenderId, body: AskIn, request: Request, db: Session =
     try:
         embedder, generator = clients(cfg)
         answer = ask(tender, question, cfg=cfg, store=index_store(), cache=answer_cache(),
-                     embedder=embedder, generator=generator, on_spend=on_spend)
+                     embedder=embedder, generator=generator, on_spend=on_spend, request_id=rid)
     except RagError as exc:
         return _fail(exc.status, str(exc))
     except Exception:            # noqa: BLE001 -- a bug must not show a trace or a 500 page
-        log.exception("ai ask %s failed", tender_id)
+        log.exception("ai ask %s failed (request %s)", tender_id, rid)
         return _fail(503, "The AI assistant is busy. Please try again in a minute.")
     return {
         "answer": answer.text,
@@ -156,6 +180,7 @@ def ask_tender(tender_id: TenderId, body: AskIn, request: Request, db: Session =
         "cached": answer.cached,
         "documents": answer.pdf_status,
         "prompt_version": answer.prompt_version,
+        "request_id": rid,
     }
 
 

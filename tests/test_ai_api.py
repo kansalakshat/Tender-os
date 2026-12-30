@@ -114,7 +114,7 @@ def test_answer_with_sources_then_from_the_cache(env):
     r = post(c)
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"answer", "sources", "model", "cached", "documents", "prompt_version"}
+    assert set(body) == {"answer", "sources", "model", "cached", "documents", "prompt_version", "request_id"}
     assert body["answer"] == "The EMD is Rs 44,000 [1]."
     assert body["sources"] == [{"n": 1, "label": "Tender details", "page": None}]
     assert body["cached"] is False and body["documents"] == "none"

@@ -47,6 +47,31 @@ class Settings:
                 f":{self.max_pages}:c{CHUNKER_VERSION}")
 
 
+# US dollars per 1M tokens (input, output), for the cost in the log. Only prices we
+# were told; a model not listed logs cost_usd null. AI_PRICES='{"model": [in, out]}'
+# adds or overrides one without a code change.
+PRICES = {"gemini-3.1-flash-lite": (0.25, 1.50)}
+
+
+def price(model: str) -> tuple[float, float] | None:
+    import json
+    table = dict(PRICES)
+    try:
+        extra = json.loads(os.getenv("AI_PRICES", "") or "{}")
+        for name, pair in extra.items() if isinstance(extra, dict) else ():
+            if isinstance(pair, (list, tuple)) and len(pair) == 2:
+                table[str(name)] = (float(pair[0]), float(pair[1]))
+    except (ValueError, TypeError):
+        pass
+    return table.get(model)
+
+
+def cost_usd(model: str, tokens_in: int, tokens_out: int) -> float | None:
+    """What one model call cost, or None when the model's price is not known."""
+    p = price(model)
+    return None if p is None else round(tokens_in / 1e6 * p[0] + tokens_out / 1e6 * p[1], 6)
+
+
 def settings() -> Settings:
     words = _int("RAG_CHUNK_WORDS", 350, 50, 2000)
     return Settings(
