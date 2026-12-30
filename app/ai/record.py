@@ -37,7 +37,7 @@ from . import gemfacts, privacy
 from .chunk import DOCUMENT, Chunk, chunk_documents, details_text
 from .config import Settings, settings as current_settings
 from .gemini import GeminiError
-from .pipeline import _BUSY, load_documents
+from .pipeline import _BUSY, keep_meta, kept_is_stale, load_documents
 from .prompt import _MARKER
 from .store import default_blobs
 
@@ -490,6 +490,14 @@ def _stamp(tender, cfg: Settings) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def _old(blobs, tender_id) -> dict | None:
+    try:
+        raw = blobs.get(_key(tender_id))
+        return json.loads(raw) if raw else None
+    except Exception:                            # noqa: BLE001 -- unreadable: start counting again
+        return None
+
+
 def cached(tender, *, blobs=None, cfg: Settings | None = None) -> dict | None:
     """The kept record if it is still current, without downloading anything."""
     blobs = blobs if blobs is not None else default_blobs()
@@ -499,16 +507,18 @@ def cached(tender, *, blobs=None, cfg: Settings | None = None) -> dict | None:
     except Exception as exc:                     # noqa: BLE001 -- unreadable is a miss
         log.warning("ai record %s unreadable: %s", tender.id, exc.__class__.__name__)
         return None
-    if not isinstance(d, dict) or d.get("stamp") != _stamp(tender, cfg or current_settings()):
+    cfg = cfg or current_settings()
+    if not isinstance(d, dict) or d.get("stamp") != _stamp(tender, cfg) or kept_is_stale(d, cfg):
         return None
     return d.get("record")
 
 
 def build(tender, *, cfg: Settings | None = None, generator=None, blobs=None, pdf: bytes | None = None,
-          fetch_pdf: bool = True, docs=None, on_spend=None, words: int = 6000) -> dict:
+          fetch_pdf: bool = True, docs=None, files=None, on_spend=None, words: int = 6000) -> dict:
     """The record of `tender`, from the cache or made now. The caller decides who may
     see which tender; `on_spend` runs just before the AI call and may raise LimitReached.
-    With no generator (or AI off) the record is the rules' alone."""
+    With no generator (or AI off) the record is the rules' alone. `files` is what
+    happened to each document when the caller passes `docs` it already fetched."""
     from .synopsis import _select                # by section keywords, no embeddings
 
     cfg = cfg or current_settings()
@@ -516,7 +526,12 @@ def build(tender, *, cfg: Settings | None = None, generator=None, blobs=None, pd
     hit = cached(tender, blobs=blobs, cfg=cfg)
     if hit is not None:
         return hit
+    given = files
     docs, status, files = load_documents(tender, cfg, pdf, fetch_pdf, docs)
+    if given is not None:
+        files = list(given)
+        if not docs and any(f.get("status") == "failed" for f in files):
+            status = "failed"
     pages = docs[0].pages if docs and docs[0].name == DOCUMENT else []
     rules = rule_facts(gemfacts.read_pages(pages)) if pages else {}
     record = {"version": RECORD_VERSION, "tender_id": tender.id, "facts": {k: dict(v, how="rule", file=DOCUMENT)
@@ -548,7 +563,9 @@ def build(tender, *, cfg: Settings | None = None, generator=None, blobs=None, pd
                                        "tokens_in": got.tokens_in, "tokens_out": got.tokens_out}))
     if record["ai"] or not want_ai:              # a failed AI call is tried again next time
         try:
-            blobs.put(_key(tender.id), json.dumps({"stamp": _stamp(tender, cfg), "record": record},
+            stamp = _stamp(tender, cfg)
+            meta = keep_meta(_old(blobs, tender.id), stamp, files, status)
+            blobs.put(_key(tender.id), json.dumps({"stamp": stamp, "record": record, **meta},
                                                   ensure_ascii=False, default=str).encode())
         except Exception as exc:                 # noqa: BLE001 -- the record still goes out
             log.warning("ai record %s not saved: %s", tender.id, exc.__class__.__name__)

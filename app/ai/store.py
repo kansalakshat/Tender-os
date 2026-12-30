@@ -174,12 +174,15 @@ class Index:
     # What happened to each document (app/ai/documents.gather's status): name, origin,
     # ok / skipped / failed and why. Names only: never a partner's address.
     files: list = field(default_factory=list)
+    # How many retries in a row still left a document that failed and is worth trying
+    # again (pipeline.due); 0 once everything was read.
+    retries: int = 0
 
     def to_json(self) -> bytes:
         return json.dumps({
             "v": VERSION, "tender_id": self.tender_id, "source_hash": self.source_hash,
             "fingerprint": self.fingerprint, "model": self.model, "built_at": self.built_at,
-            "pdf_status": self.pdf_status, "files": self.files,
+            "pdf_status": self.pdf_status, "files": self.files, "retries": self.retries,
             "chunks": [{"id": c.id, "source": c.source, "page": c.page, "text": c.text, "label": c.label,
                         "vec": base64.b64encode(array("f", v).tobytes()).decode()}
                        for c, v in zip(self.chunks, self.vectors)],
@@ -201,7 +204,8 @@ class Index:
             return cls(d["tender_id"], d["source_hash"], d["fingerprint"], d["model"],
                        chunks, vectors, d.get("built_at", ""),
                        status if status in PDF_STATUSES else "ok",
-                       d.get("files", []) if isinstance(d.get("files", []), list) else [])
+                       d.get("files", []) if isinstance(d.get("files", []), list) else [],
+                       d.get("retries", 0) if isinstance(d.get("retries", 0), int) else 0)
         except (ValueError, KeyError, TypeError):
             return None
 

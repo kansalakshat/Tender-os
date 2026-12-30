@@ -40,7 +40,7 @@ from .chunk import DOCUMENT, Chunk, chunk_documents, details_text
 from .config import Settings, settings as current_settings
 from .errors import RagError
 from .gemini import GeminiError, GeminiGenerator
-from .pipeline import _BUSY, load_documents
+from .pipeline import _BUSY, keep_meta, kept_is_stale, load_documents
 from .store import default_blobs
 
 log = logging.getLogger("ai")
@@ -738,6 +738,14 @@ def _key(tender_id) -> str:
     return f"ai/synopsis/v1/{int(tender_id)}.json"
 
 
+def _old(blobs, tender_id) -> dict | None:
+    try:
+        raw = blobs.get(_key(tender_id))
+        return json.loads(raw) if raw else None
+    except Exception:                            # noqa: BLE001 -- unreadable: start counting again
+        return None
+
+
 def cached(tender, *, blobs=None, cfg: Settings | None = None) -> dict | None:
     """The kept synopsis if it is still current, without downloading anything."""
     blobs = blobs if blobs is not None else default_blobs()
@@ -747,7 +755,8 @@ def cached(tender, *, blobs=None, cfg: Settings | None = None) -> dict | None:
     except Exception as exc:                     # noqa: BLE001 -- unreadable is a miss
         log.warning("ai synopsis %s unreadable: %s", tender.id, exc.__class__.__name__)
         return None
-    if not isinstance(d, dict) or d.get("stamp") != _stamp(tender, cfg or current_settings()):
+    cfg = cfg or current_settings()
+    if not isinstance(d, dict) or d.get("stamp") != _stamp(tender, cfg) or kept_is_stale(d, cfg):
         return None
     return d.get("synopsis")
 
@@ -762,7 +771,7 @@ def make(tender, *, source_name: str, cfg: Settings | None = None, generator=Non
     hit = cached(tender, blobs=blobs, cfg=cfg)
     if hit is not None:
         return hit
-    docs, documents, _files = load_documents(tender, cfg, pdf, fetch_pdf)
+    docs, documents, files = load_documents(tender, cfg, pdf, fetch_pdf)
     # GeM's form facts come from the bid document; every document feeds the AI part.
     pages = docs[0].pages if docs and docs[0].name == DOCUMENT else []
     f = _facts(tender, pages)
@@ -783,7 +792,7 @@ def make(tender, *, source_name: str, cfg: Settings | None = None, generator=Non
     # conflicts. Only its AI facts are new here; a failure leaves the rules as they were.
     try:
         record = rec.build(tender, cfg=cfg, generator=generator, blobs=blobs,          # it checks the key itself
-                           docs=docs, on_spend=spend_once)
+                           docs=docs, files=files, on_spend=spend_once)
         record_notes = _with_record(f, record)
     except RagError:
         raise                                # a daily limit: nothing is spent
@@ -824,7 +833,9 @@ def make(tender, *, source_name: str, cfg: Settings | None = None, generator=Non
     syn = json.loads(json.dumps(_scrub(syn), ensure_ascii=False))
     if syn["ai"] or not wanted_ai:
         try:
-            blobs.put(_key(tender.id), json.dumps({"stamp": _stamp(tender, cfg), "synopsis": syn},
+            stamp = _stamp(tender, cfg)
+            meta = keep_meta(_old(blobs, tender.id), stamp, files, documents)
+            blobs.put(_key(tender.id), json.dumps({"stamp": stamp, "synopsis": syn, **meta},
                                                   ensure_ascii=False).encode())
         except Exception as exc:                 # noqa: BLE001 -- the synopsis still goes out
             log.warning("ai synopsis %s not saved: %s", tender.id, exc.__class__.__name__)

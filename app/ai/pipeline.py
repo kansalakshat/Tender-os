@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from .chunk import DOCUMENT, Chunk, Doc, chunk_documents, details_text, source_hash
-from .documents import gather
+from .documents import gather, transient
 from .config import Settings, cost_usd, settings as current_settings
 from .errors import RagError
 from .guard import MAX_QUESTION, check_question, clean_answer  # noqa: F401 -- re-exported
@@ -177,10 +177,63 @@ def load_documents(tender, cfg: Settings, pdf: bytes | None = None, fetch_pdf: b
     return got.docs, status, got.status
 
 
+# ---- documents that failed: tried again, less and less often (BUG-004) ----------------
+
+MAX_RETRIES = 4          # 6 h, 12 h, 24 h, 48 h after the first try (AI_PDF_RETRY_HOURS = 6)
+
+
+def pending(files, pdf_status: str = "") -> bool:
+    """Whether a document is still missing for a reason that may pass: the bid PDF
+    could not be fetched, or any file failed with no answer, a 5xx or a 429. Older
+    statuses have no "retry" flag; their reason decides."""
+    if pdf_status == "failed":
+        return True
+    return any(isinstance(f, dict) and f.get("status") == "failed"
+               and f.get("retry", transient(str(f.get("reason", "")))) for f in files or [])
+
+
+def due(made_at: str, retries: int, cfg: Settings) -> bool:
+    """Whether something made while a document was missing should be made again now:
+    AI_PDF_RETRY_HOURS after the first try, then twice as long each time, at most
+    MAX_RETRIES times."""
+    if retries >= MAX_RETRIES:
+        return False
+    try:
+        made = datetime.strptime(made_at, "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        return True
+    wait = timedelta(hours=cfg.retry_hours * 2 ** max(retries, 0))
+    return datetime.now(timezone.utc).replace(tzinfo=None) - made >= wait
+
+
+def now_stamp() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def kept_is_stale(kept: dict, cfg: Settings) -> bool:
+    """A kept synopsis or record made while a document was missing is made again
+    when that document is due another try (`due`)."""
+    return bool(kept.get("pending")) and due(kept.get("made_at", ""), kept.get("retries", 0), cfg)
+
+
+def keep_meta(old: dict | None, stamp: str, files, pdf_status: str) -> dict:
+    """What a kept synopsis or record stores beside itself for retries: whether a
+    document is still missing, when it was made, and how many retries in a row
+    left one missing."""
+    missing = pending(files, pdf_status)
+    again = missing and isinstance(old, dict) and old.get("stamp") == stamp and old.get("pending")
+    return {"pending": missing, "made_at": now_stamp(),
+            "retries": int(old.get("retries", 0)) + 1 if again else 0}
+
+
 def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
-                 pdf: bytes | None = None, fetch_pdf: bool = True, docs=None) -> Index:
+                 pdf: bytes | None = None, fetch_pdf: bool = True, docs=None,
+                 previous: Index | None = None) -> Index:
     """Builds and saves a tender's index from all of its documents. Only cleaned
-    text is kept (app/ai/privacy.py); the files themselves are not stored."""
+    text is kept (app/ai/privacy.py); the files themselves are not stored.
+    `previous` is the index being retried: when the documents read are the same as
+    before, its vectors are kept (no embeddings spent) and only the retry count and
+    time change."""
     cfg = cfg or current_settings()
     store = store if store is not None else default_store()
     docs, status, files = load_documents(tender, cfg, pdf, fetch_pdf, docs)
@@ -188,14 +241,19 @@ def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
     chunks = chunk_documents(details, docs, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
     if not chunks:
         raise RagError("This tender has no text to answer from yet.")
-    try:
-        vectors = _embed(embedder, [c.text for c in chunks], "RETRIEVAL_DOCUMENT")
-    except GeminiError as exc:
-        log.warning("ai index %s: %s", tender.id, exc)
-        raise RagError("The AI assistant is busy. Please try again in a minute.") from None
-    index = Index(tender.id, source_hash(details, docs, cfg.fingerprint), cfg.fingerprint,
-                  getattr(embedder, "model", ""), chunks, vectors,
-                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), status, files)
+    digest = source_hash(details, docs, cfg.fingerprint)
+    model = getattr(embedder, "model", "")
+    retries = previous.retries + 1 if previous is not None and pending(files, status) else 0
+    if (previous is not None and previous.source_hash == digest and previous.fingerprint == cfg.fingerprint
+            and previous.model == model and len(previous.chunks) == len(previous.vectors)):
+        chunks, vectors = previous.chunks, previous.vectors
+    else:
+        try:
+            vectors = _embed(embedder, [c.text for c in chunks], "RETRIEVAL_DOCUMENT")
+        except GeminiError as exc:
+            log.warning("ai index %s: %s", tender.id, exc)
+            raise RagError("The AI assistant is busy. Please try again in a minute.") from None
+    index = Index(tender.id, digest, cfg.fingerprint, model, chunks, vectors, now_stamp(), status, files, retries)
     try:
         store.save(index)
     except Exception as exc:                     # noqa: BLE001 -- R2Error, OSError: answer anyway
@@ -211,15 +269,10 @@ def _stamp(tender) -> str:
 
 
 def _due_for_retry(index: Index, cfg: Settings) -> bool:
-    """A bid PDF that failed to download (GeM busy, the portal down) is tried again,
-    but only every few hours, not on every question."""
-    if index.pdf_status != "failed":
-        return False
-    try:
-        built = datetime.strptime(index.built_at, "%Y-%m-%dT%H:%M:%SZ")
-    except ValueError:
-        return True
-    return datetime.now(timezone.utc).replace(tzinfo=None) - built >= timedelta(hours=cfg.retry_hours)
+    """A document that failed to download (GeM busy, the portal down), the bid PDF
+    or any attachment, is tried again, but only every few hours, not on every
+    question, and not for ever."""
+    return pending(index.files, index.pdf_status) and due(index.built_at, index.retries, cfg)
 
 
 def get_index(tender, *, embedder, store=None, cfg: Settings | None = None,
@@ -241,7 +294,9 @@ def get_index(tender, *, embedder, store=None, cfg: Settings | None = None,
         return index
     if before_build is not None:
         before_build()
-    return index_tender(tender, embedder=embedder, store=store, cfg=cfg)
+    retrying = (index is not None and index.fingerprint == cfg.fingerprint
+                and index.built_at >= _stamp(tender))
+    return index_tender(tender, embedder=embedder, store=store, cfg=cfg, previous=index if retrying else None)
 
 
 # ---- retrieval -----------------------------------------------------------------------

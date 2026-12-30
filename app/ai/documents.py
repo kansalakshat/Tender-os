@@ -214,6 +214,20 @@ def _fetch(url: str, ua: str, client: httpx.Client) -> tuple[bytes | None, str]:
     return bytes(body), ""
 
 
+_TRANSIENT_HTTP = {408, 425, 429}
+
+
+def transient(reason: str) -> bool:
+    """Whether a failed download is worth trying again later (BUG-004): no answer, GeM
+    asking us to slow down, a busy or broken server. A missing file, a refusal, a
+    redirect, a file too large or a PDF that cannot be read will fail the same way."""
+    reason = reason or ""
+    if reason.startswith(("not answered:", "not fetched:")):
+        return True
+    m = re.fullmatch(r"HTTP (\d{3})", reason)
+    return bool(m) and (int(m.group(1)) in _TRANSIENT_HTTP or int(m.group(1)) >= 500)
+
+
 def gather(tender, *, client: httpx.Client | None = None, max_files: int = MAX_FILES) -> Gathered:
     got = Gathered()
     queue = candidates(tender)
@@ -222,7 +236,8 @@ def gather(tender, *, client: httpx.Client | None = None, max_files: int = MAX_F
     try:
         ua = user_agent()
     except RuntimeError as exc:             # rule #5: no honest identity, no request
-        got.status = [{"name": c.name, "origin": c.origin, "status": "failed", "reason": str(exc)} for c in queue]
+        got.status = [{"name": c.name, "origin": c.origin, "status": "failed", "reason": str(exc), "retry": False}
+                      for c in queue]
         return got
     own = client is None
     client = client or httpx.Client(timeout=httpx.Timeout(30, connect=10))
@@ -248,7 +263,7 @@ def gather(tender, *, client: httpx.Client | None = None, max_files: int = MAX_F
             fetched += 1
             data, reason = _fetch(c.url, ua, client)
             if data is None:
-                entry.update(status="failed", reason=reason)
+                entry.update(status="failed", reason=reason, retry=transient(reason))
                 continue
             digest = hashlib.sha256(data).hexdigest()
             if digest in seen_hashes:
@@ -260,6 +275,8 @@ def gather(tender, *, client: httpx.Client | None = None, max_files: int = MAX_F
                 entry.update(status="skipped" if not data.startswith(b"%PDF") else "failed",
                              reason="not a document (a web page or an image)" if not data.startswith(b"%PDF")
                              else "the PDF could not be read")
+                if entry["status"] == "failed":
+                    entry["retry"] = False
                 continue
             for p in parts:
                 name = c.name if len(parts) == 1 and "/" not in p.name else f"{c.name}: {p.name.split('/', 1)[-1]}"
