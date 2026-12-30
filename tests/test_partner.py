@@ -218,12 +218,23 @@ def test_the_pace_recovers_once_the_site_answers_well(monkeypatch):
 
 def test_one_busy_moment_slows_the_pace_once():
     conn = PartnerConnector(session_factory=None, client=site([]))
-    before = time.monotonic()
+    before = time.perf_counter()                           # the clock the connector times requests with
     for _ in range(8):                                     # eight requests under way together
         conn._ease(before, busy=True)
     assert conn.rate_limit_seconds == 0.5
-    conn._ease(time.monotonic(), busy=True)                # a later one is a new sign
+    conn._ease(time.perf_counter(), busy=True)             # a later one is a new sign
     assert conn.rate_limit_seconds == 1.0
+
+
+def test_a_coarse_clock_does_not_turn_one_hiccup_into_many(monkeypatch):
+    """Windows' time.monotonic() moves in ~16 ms steps: requests started in the step of
+    a slowdown must still count as that one busy moment. Here no clock moves at all."""
+    monkeypatch.setattr(partner.time, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(partner.time, "perf_counter", lambda: 1000.0)
+    conn = PartnerConnector(session_factory=None, client=site([]))
+    for _ in range(8):                                     # eight requests in the tick of the slowdown
+        conn._ease(1000.0, busy=True)
+    assert conn.rate_limit_seconds == 0.5
 
 
 def test_one_unreachable_notice_does_not_end_the_run(monkeypatch):
