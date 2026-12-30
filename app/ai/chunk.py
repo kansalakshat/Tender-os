@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..compliance import scrub_personal
+from . import privacy
 
 DETAILS = "Tender details"
 DOCUMENT = "Bid document"
@@ -47,12 +48,24 @@ _FACTS = (
 class Chunk:
     id: str          # stable within one index: "d0", "p4-1"
     source: str      # DETAILS or DOCUMENT
-    page: int | None  # 1-based page of the bid document; None for the details
+    page: int | None  # 1-based page of its document; None for the details
     text: str
+    label: str = ""  # instead of "page n": "Sheet BoQ1" for a spreadsheet
 
     @property
     def cite(self) -> str:
+        if self.label:
+            return f"{self.source}, {self.label}"
         return f"{self.source}, page {self.page}" if self.page else self.source
+
+
+@dataclass
+class Doc:
+    """One document of a tender, as read: its name for citing ("Bid document",
+    "Attachment: ATC"), its pages, and optional labels in place of page numbers."""
+    name: str
+    pages: list[str]
+    labels: list[str] = field(default_factory=list)
 
 
 def _clean(text: str) -> str:
@@ -192,58 +205,11 @@ _GEM_POLICY = re.compile(
     r"|Estimated Bid Value indicated above is being declared solely", re.I)
 
 
-# Rule #7 in GeM's tables: the consignee row is "<no> <officer's name> <PIN>,<address>",
-# on one line or two; the EMD beneficiary block names the officer too. The name goes,
-# the number and address stay. Only for GeM, whose layout this is.
-_CONSIGNEE_ONE = re.compile(r"^(\s*\d{1,3}\s+)[A-Za-z][A-Za-z .'()-]{1,60}?\s+(\d{6},)")
-_CONSIGNEE_NAME = re.compile(r"^\s*(\d{1,3})\s+[A-Za-z][A-Za-z .'()-]{1,60}\s*$")
-_PIN_START = re.compile(r"^\s*\d{6},")
-_NAME_LINE = re.compile(r"\s*[A-Za-z][A-Za-z .'()-]{0,60}\s*")
-_BENEFICIARY = re.compile(r"^\s*/?\s*Beneficiary\s*:")
-_BENEFICIARY_END = re.compile(r"Bid splitting|MII Compliance|^\s*/")
-
-
-def _drop_names(lines: list[str]) -> list[str]:
-    out, skipping = [], False
-    for i, line in enumerate(lines):
-        if _BENEFICIARY.match(line):
-            skipping = True
-            continue
-        if skipping:
-            if not _BENEFICIARY_END.search(line):
-                continue
-            skipping = False
-        nxt = next((x for x in lines[i + 1:] if x.strip()), "")
-        if _CONSIGNEE_NAME.match(line) and _PIN_START.match(nxt):
-            line = _CONSIGNEE_NAME.sub(r"\1", line)
-        out.append(_CONSIGNEE_ONE.sub(r"\1\2", line))
-    # The row split over lines: "1", then the name on one or two lines, then the PIN.
-    for j, line in enumerate(out):
-        if not _PIN_START.match(line):
-            continue
-        names, k = [], j - 1
-        while k >= 0 and len(names) <= 3:
-            if not out[k].strip():
-                k -= 1
-                continue
-            if re.fullmatch(r"\s*\d{1,3}\s*", out[k]):
-                for n in names:
-                    out[n] = ""
-                break
-            if not _NAME_LINE.fullmatch(out[k]) or len(out[k].split()) > 4:
-                break
-            names.append(k)
-            k -= 1
-    return out
-
-
 # GeM's category-search dump ("GeMARPTS ... Searched Strings used ...") is not about the bid.
 _GEM_SEARCH = re.compile(r"GeMARPTS|Searched Strings|Searched Result|Relevant Categories selected", re.I)
 
 
-def is_gem(pages: list[str]) -> bool:
-    head = "\n".join(pages[:2])
-    return bool(_GEM_BID.search(head)) and "Bid Number" in head
+is_gem = privacy.is_gem
 
 
 def strip_gem(pages: list[str]) -> list[str]:
@@ -266,7 +232,7 @@ def strip_gem(pages: list[str]) -> list[str]:
                 dropping = bool(_PARA_START.match(line) and _GEM_POLICY.search(ahead))
             if not dropping and not _GEM_SEARCH.search(line):
                 kept.append(line)
-        out.append("\n".join(_drop_names(kept)))
+        out.append("\n".join(kept))
     return out
 
 
@@ -287,41 +253,60 @@ def _sections(page: str, carried: str | None) -> tuple[list[tuple[str | None, li
 
 
 def chunk_tender(details: str, pages: list[str], *, words: int, overlap: int) -> list[Chunk]:
+    """The details and the bid document's pages: chunk_documents with one document."""
+    return chunk_documents(details, [Doc(DOCUMENT, pages)], words=words, overlap=overlap)
+
+
+def chunk_documents(details: str, docs: list[Doc], *, words: int, overlap: int) -> list[Chunk]:
     """The details (always one chunk first, never split: they are short and every
-    answer needs them) and then each page of the bid document, section by section.
-    A section shorter than a third of a chunk is joined to its neighbour, with its
-    heading kept as text."""
+    answer needs them), then each document's pages, section by section. A section
+    shorter than a third of a chunk is joined to its neighbour, with its heading kept
+    as text. Every page is cleaned first (app/ai/privacy.py: names, contacts, bank
+    accounts). Chunk ids are "p<page>-<n>" for the first document, "a<k>p<page>-<n>"
+    for the k-th after it."""
     out = [Chunk("d0", DETAILS, None, details)] if details else []
-    pages = [_clean(drop_garbled_hindi(p)) for p in pages]
-    if is_gem(pages):
-        pages = strip_gem(pages)
-    carried = None
     small = max(1, words // 3)
-    for n, page in enumerate(pages, 1):
-        runs, carried_next = _sections(page, carried)
-        groups: list[tuple[str | None, list[str]]] = []
-        for heading, lines in runs:
-            size = len(" ".join(lines).split())
-            if groups and len(" ".join(groups[-1][1]).split()) < small:
-                groups[-1][1].extend(([heading] if heading else []) + lines)
-            elif groups and size < small and len(" ".join(groups[-1][1]).split()) + size <= words:
-                groups[-1][1].extend(([heading] if heading else []) + lines)
-            else:
-                groups.append((heading, list(lines)))
-        i = 0
-        for heading, lines in groups:
-            prefix = f"Section: {heading}. " if heading else ""
-            size = max(20, words - len(prefix.split()))
-            for piece in split(" ".join(lines), words=size, overlap=min(overlap, size // 2)):
-                if len(piece.split()) >= 5:          # page numbers, stray headers
-                    out.append(Chunk(f"p{n}-{i}", DOCUMENT, n, prefix + piece))
-                    i += 1
-        carried = carried_next
+    for k, doc in enumerate(docs):
+        pages = privacy.clean_pages([_clean(drop_garbled_hindi(p)) for p in doc.pages])
+        if is_gem(pages):
+            pages = strip_gem(pages)
+        prefix_id = f"a{k}" if k else ""
+        carried = None
+        for n, page in enumerate(pages, 1):
+            label = doc.labels[n - 1] if n <= len(doc.labels) else ""
+            runs, carried_next = _sections(page, carried)
+            groups: list[tuple[str | None, list[str]]] = []
+            for heading, lines in runs:
+                size = len(" ".join(lines).split())
+                if groups and len(" ".join(groups[-1][1]).split()) < small:
+                    groups[-1][1].extend(([heading] if heading else []) + lines)
+                elif groups and size < small and len(" ".join(groups[-1][1]).split()) + size <= words:
+                    groups[-1][1].extend(([heading] if heading else []) + lines)
+                else:
+                    groups.append((heading, list(lines)))
+            i = 0
+            for heading, lines in groups:
+                prefix = f"Section: {heading}. " if heading else ""
+                size = max(20, words - len(prefix.split()))
+                for piece in split(" ".join(lines), words=size, overlap=min(overlap, size // 2)):
+                    if len(piece.split()) >= 5:          # page numbers, stray headers
+                        out.append(Chunk(f"{prefix_id}p{n}-{i}", doc.name, n, prefix + piece, label))
+                        i += 1
+            carried = carried_next
     return out
 
 
-def source_hash(details: str, pdf: bytes | None, fingerprint: str) -> str:
+def source_hash(details: str, docs, fingerprint: str) -> str:
+    """What the index was built from: the details, and each document's name and
+    pages (bytes for an old caller). A corrigendum changes it; nothing else does."""
     h = hashlib.sha256()
-    for part in (fingerprint.encode(), details.encode(), pdf or b""):
+    for part in (fingerprint.encode(), details.encode()):
         h.update(hashlib.sha256(part).digest())
+    if isinstance(docs, (bytes, bytearray)) or docs is None:
+        h.update(hashlib.sha256(docs or b"").digest())
+        return h.hexdigest()
+    for d in docs:
+        h.update(hashlib.sha256(d.name.encode()).digest())
+        for page in d.pages:
+            h.update(hashlib.sha256(page.encode()).digest())
     return h.hexdigest()

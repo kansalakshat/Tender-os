@@ -42,7 +42,8 @@ class AnswerCache:
             if not raw:
                 return None
             d = json.loads(raw)
-            d["sources"] = [Chunk(s["id"], s["source"], s["page"], s["text"]) for s in d["sources"]]
+            d["sources"] = [Chunk(s["id"], s["source"], s["page"], s["text"], s.get("label", ""))
+                            for s in d["sources"]]
             if not isinstance(d["text"], str) or not all(isinstance(n, int) for n in d["cited"]):
                 return None
             return d
@@ -53,7 +54,7 @@ class AnswerCache:
     def put(self, tender_id, source_hash, question, answer, version=PROMPT_VERSION) -> None:
         data = {"text": answer.text, "model": answer.model, "cited": answer.cited,
                 "fallback_from": answer.fallback_from, "prompt_version": answer.prompt_version,
-                "sources": [{"id": c.id, "source": c.source, "page": c.page, "text": c.text}
+                "sources": [{"id": c.id, "source": c.source, "page": c.page, "text": c.text, "label": c.label}
                             for c in answer.sources]}
         try:
             self.blobs.put(self.key(tender_id, source_hash, question, version),

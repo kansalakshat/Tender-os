@@ -5,6 +5,9 @@ from datetime import datetime
 
 import pytest
 
+from app.ai import pipeline as pl_for_synopsis
+from tests.test_ai_pipeline import fake_gather  # noqa: F401
+
 from app.ai import gemini as gm, store as st, synopsis as sy
 from app.ai.errors import LimitReached
 from tests.test_ai_gemfacts import P1, P2, P3, P4, P10
@@ -19,7 +22,7 @@ NOW = datetime(2026, 11, 25, 10, 0)          # after publishing, before the bid 
 
 @pytest.fixture
 def gem(monkeypatch):
-    monkeypatch.setattr(sy, "read_pages", lambda data, n: GEM_PAGES[:n])
+    monkeypatch.setattr(pl_for_synopsis, "read_pages", lambda data, n: GEM_PAGES[:n])
     return GEM_PAGES
 
 
@@ -240,7 +243,7 @@ def test_a_state_tender_pdf_gets_the_ai_part_and_the_listing_facts(cfg, monkeypa
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     nit = ["NOTICE INVITING TENDER\nSecurity services at MPPGCL Deolond for two years. Rates per guard per month.",
            "PENALTY CLAUSE\nRs 1000 per day for every guard short at the site, up to 10% of the monthly bill."]
-    monkeypatch.setattr(sy, "read_pages", lambda data, n: nit[:n])
+    monkeypatch.setattr(pl_for_synopsis, "read_pages", lambda data, n: nit[:n])
     g = Gen(dict(AI, penalties=[{"default": "Guard short", "penalty": "Rs 1000 per day, cap 10% [3]"}]))
     s = make(tender(external_ref="MPPGCL/2026/45"), cfg=sy_cfg(), generator=g)
     assert g.calls == 1 and s["ai"] is True and s["ref"] == "MPPGCL/2026/45"
@@ -323,7 +326,7 @@ def test_the_mse_column_agrees_with_the_box(cfg, monkeypatch):
     pages = ["Bid Number : GEM/2026/B/1 /MSE Relaxation for Years Of Experience and Turnover Yes Complete "
              "/Type of Bid Two Packet Bid /Evaluation Method Total value wise evaluation /",
              "Past experience of 3 years in similar supply to government buyers is required."]
-    monkeypatch.setattr(sy, "read_pages", lambda data, n: pages[:n])
+    monkeypatch.setattr(pl_for_synopsis, "read_pages", lambda data, n: pages[:n])
     s = make(cfg=sy_cfg(), generator=Gen({"experience_detail": "3 years of similar supply to government [2]"}))
     exp = rows(s, "eligibility")["Experience"]
     assert exp["value"].startswith("3 years of similar supply") and exp["mse"] == "Relaxed"
@@ -340,7 +343,7 @@ def test_not_required_stays_as_it_is(cfg, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     pages = ["Bid Number : GEM/2026/B/1 /EMD Detail /Required No /ePBG Detail /Required No /",
              "Supply, installation, testing and commissioning are in the bid price. Security deposit 10%."]
-    monkeypatch.setattr(sy, "read_pages", lambda data, n: pages[:n])
+    monkeypatch.setattr(pl_for_synopsis, "read_pages", lambda data, n: pages[:n])
     s = make(cfg=sy_cfg(), generator=Gen({"performance_terms": "Security deposit 10% [2]"}))
     assert rows(s, "glance")["Performance security"]["value"] == "Not required (ePBG: No)"
 
@@ -349,7 +352,7 @@ def test_a_goods_bid_without_ai_still_has_a_clear_heading(cfg, monkeypatch):
     pages = ["Bid Number : GEM/2026/B/8258246 /Ministry/State Name Pmo /Organisation Name Nuclear Power "
              "Corporation Of India Limited /Office Name Tamilnadu /Item Category DC EV Charging Station Q2 , AC EV "
              "Charging Station Q2 /Contract Period 1 Year s /"]
-    monkeypatch.setattr(sy, "read_pages", lambda data, n: pages[:n])
+    monkeypatch.setattr(pl_for_synopsis, "read_pages", lambda data, n: pages[:n])
     s = make(tender(title="GeM-Bidding-10147717"))
     assert s["title"] == ("DC EV Charging Station Q2, AC EV Charging Station Q2 – "
                           "Nuclear Power Corporation Of India Limited – 1 Year")

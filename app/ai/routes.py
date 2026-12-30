@@ -31,7 +31,9 @@ from __future__ import annotations
 import logging
 import os
 
-from fastapi import APIRouter, Depends, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -54,6 +56,8 @@ log = logging.getLogger("ai")
 router = APIRouter()
 
 MINUTE, DAY = 60, 24 * 3600
+# A database integer: a bigger number in the URL is a 422, not a driver error (500).
+TenderId = Annotated[int, Path(ge=1, le=2**31 - 1)]
 
 
 class AskIn(BaseModel):
@@ -90,7 +94,7 @@ def _fail(status: int, detail: str, **headers) -> JSONResponse:
 
 
 @router.post("/ai/tenders/{tender_id}/ask")
-def ask_tender(tender_id: int, body: AskIn, request: Request, db: Session = Depends(get_db),
+def ask_tender(tender_id: TenderId, body: AskIn, request: Request, db: Session = Depends(get_db),
                user=Depends(current_user)):
     if user is None:
         return _fail(401, "Please sign in to ask the AI about a tender.")
@@ -149,7 +153,7 @@ def _who(user):
 
 
 @router.post("/ai/tenders/{tender_id}/synopsis")
-def make_synopsis(tender_id: int, db: Session = Depends(get_db), user=Depends(current_user)):
+def make_synopsis(tender_id: TenderId, db: Session = Depends(get_db), user=Depends(current_user)):
     refused = _who(user)
     if refused:
         return refused
@@ -181,7 +185,7 @@ def make_synopsis(tender_id: int, db: Session = Depends(get_db), user=Depends(cu
 
 
 @router.get("/tenders/{tender_id}/synopsis", response_class=HTMLResponse)
-def synopsis_page(tender_id: int, db: Session = Depends(get_db), user=Depends(current_user)):
+def synopsis_page(tender_id: TenderId, db: Session = Depends(get_db), user=Depends(current_user)):
     """The printable synopsis. Only shows one already made: a GET never spends."""
     refused = _who(user)
     if refused:

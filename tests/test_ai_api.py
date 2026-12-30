@@ -4,6 +4,9 @@ Sign-in, who may ask about which tender, the limits (per minute, per day, for th
 whole site), the cache, guardrails and every failure answer as JSON with a clear
 message; never a 500, never a trace. Gemini is a fake; nothing leaves the machine."""
 import pytest
+
+from app.ai import pipeline as pl_for_synopsis
+from tests.test_ai_pipeline import fake_gather  # noqa: F401
 from fastapi.testclient import TestClient
 
 from app.ai import gemini as gm, routes, store as st
@@ -237,8 +240,8 @@ def syn_env(env, monkeypatch):
     blobs, gen = st.MemoryBlobs(), Gen(AI)
     monkeypatch.setattr(routes, "synopsis_blobs", lambda: blobs)
     monkeypatch.setattr(routes, "clients", lambda cfg: (gm.FakeEmbedder(), gen))
-    monkeypatch.setattr(sy, "fetch", lambda url: b"%PDF-x")
-    monkeypatch.setattr(sy, "read_pages", lambda data, n: GEM_PAGES[:n])
+    monkeypatch.setattr(pl_for_synopsis, "gather", fake_gather(GEM_PAGES))
+    monkeypatch.setattr(pl_for_synopsis, "read_pages", lambda data, n: GEM_PAGES[:n])
     monkeypatch.delenv("AI_SYNOPSIS_DAILY", raising=False)
     return c, users, gen
 

@@ -168,3 +168,34 @@ def test_gem_search_strings_are_left_out():
             "Drum complete fitted for the 37 kW tugger haulage, one unit, as per the BoQ attached.")
     body = " ".join(texts(ch.chunk_tender("", [page], words=200, overlap=20)))
     assert "GeMARPTS" not in body and "Searched" not in body and "tugger haulage" in body
+
+
+# ---- several documents ----------------------------------------------------------------------
+
+def test_chunks_from_several_documents_name_their_file_and_page():
+    docs = [ch.Doc("Bid document", ["Bid Number: GEM/2026/B/1 Bid Details\nEMD Amount 50000 payable online before the end date."]),
+            ch.Doc("Attachment: ATC", ["PENALTY CLAUSE\n" + PENALTY]),
+            ch.Doc("BoQ", ["Item | Qty\nSecurity guard | 3 for the whole contract period of one year"], ["Sheet BoQ1"])]
+    chunks = ch.chunk_documents("Title: Guards", docs, words=120, overlap=20)
+    assert chunks[0].id == "d0" and chunks[0].cite == "Tender details"
+    bid = [c for c in chunks if c.source == "Bid document"]
+    atc = [c for c in chunks if c.source == "Attachment: ATC"]
+    boq = [c for c in chunks if c.source == "BoQ"]
+    assert bid[0].id == "p1-0" and bid[0].cite == "Bid document, page 1"
+    assert atc and all(c.id.startswith("a1p1-") and c.cite == "Attachment: ATC, page 1" for c in atc)
+    assert boq[0].cite == "BoQ, Sheet BoQ1" and boq[0].page == 1
+    assert len({c.id for c in chunks}) == len(chunks)
+
+
+def test_one_document_chunks_as_before():
+    pages = [f"1. SCOPE OF WORK\n{SCOPE}\n2. PENALTY CLAUSE\n{PENALTY}"]
+    old = ch.chunk_tender("Title: X", pages, words=120, overlap=20)
+    new = ch.chunk_documents("Title: X", [ch.Doc(ch.DOCUMENT, pages)], words=120, overlap=20)
+    assert [(c.id, c.text, c.cite) for c in old] == [(c.id, c.text, c.cite) for c in new]
+
+
+def test_bank_accounts_never_reach_a_chunk():
+    page = ("Bid Number: GEM/2026/B/1\nForms of EMD and PBG\nBeneficiary name KV Vikas Nidhi Account No.\n"
+            "123456789012345\nIFSC Code SBIN0001234 Bank Name State Bank of India. The EMD is Rs 50000 online.")
+    body = " ".join(c.text for c in ch.chunk_documents("", [ch.Doc(ch.DOCUMENT, [page])], words=200, overlap=20))
+    assert "123456789012345" not in body and "SBIN0001234" not in body and "Rs 50000" in body

@@ -32,11 +32,10 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..compliance import scrub_personal
 from . import gemfacts
-from .chunk import Chunk, chunk_tender, details_text
+from .chunk import DOCUMENT, Chunk, chunk_documents, details_text
 from .config import Settings, settings as current_settings
 from .gemini import GeminiError, GeminiGenerator
-from .pdf import fetch, read_pages
-from .pipeline import _BUSY
+from .pipeline import _BUSY, load_documents
 from .store import default_blobs
 
 log = logging.getLogger("ai")
@@ -668,17 +667,13 @@ def make(tender, *, source_name: str, cfg: Settings | None = None, generator=Non
     hit = cached(tender, blobs=blobs, cfg=cfg)
     if hit is not None:
         return hit
-    documents = "none"
-    if pdf is None and fetch_pdf and tender.document_url:
-        pdf = fetch(tender.document_url)
-        documents = "failed" if not pdf else documents
-    pages = read_pages(pdf, cfg.max_pages) if pdf else []
-    if pdf:
-        documents = "ok" if any(p.strip() for p in pages) else "empty"
+    docs, documents, _files = load_documents(tender, cfg, pdf, fetch_pdf)
+    # GeM's form facts come from the bid document; every document feeds the AI part.
+    pages = docs[0].pages if docs and docs[0].name == DOCUMENT else []
     f = _facts(tender, pages)
     syn = _rules(tender, f, source_name, documents)
     details = details_text(tender)
-    chunks = chunk_tender(details, pages, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
+    chunks = chunk_documents(details, docs, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
     wanted_ai = cfg.enabled and any(c.page for c in chunks)
     if wanted_ai:
         if on_spend is not None:

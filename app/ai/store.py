@@ -24,7 +24,7 @@ from .chunk import Chunk
 
 log = logging.getLogger("ai")
 
-VERSION = 1
+VERSION = 2              # 2: chunks carry a label (a spreadsheet's sheet)
 PDF_STATUSES = ("ok", "none", "failed", "empty")
 
 
@@ -58,9 +58,16 @@ class FileBlobs:
     def put(self, key: str, data: bytes) -> None:
         p = self._path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".tmp")
-        tmp.write_bytes(data)
-        tmp.replace(p)
+        # A temp file of its own per write: two requests saving the same key at once
+        # (one fixed ".tmp" name) made one of them fail with FileNotFoundError.
+        fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=p.parent)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.replace(tmp, p)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
 
 @dataclass
@@ -106,13 +113,16 @@ class Index:
     # ok: the bid PDF was read; none: no PDF to read; failed: the download failed
     # (tried again after AI_PDF_RETRY_HOURS); empty: a PDF with no text (scanned).
     pdf_status: str = "ok"
+    # What happened to each document (app/ai/documents.gather's status): name, origin,
+    # ok / skipped / failed and why. Names only: never a partner's address.
+    files: list = field(default_factory=list)
 
     def to_json(self) -> bytes:
         return json.dumps({
             "v": VERSION, "tender_id": self.tender_id, "source_hash": self.source_hash,
             "fingerprint": self.fingerprint, "model": self.model, "built_at": self.built_at,
-            "pdf_status": self.pdf_status,
-            "chunks": [{"id": c.id, "source": c.source, "page": c.page, "text": c.text,
+            "pdf_status": self.pdf_status, "files": self.files,
+            "chunks": [{"id": c.id, "source": c.source, "page": c.page, "text": c.text, "label": c.label,
                         "vec": base64.b64encode(array("f", v).tobytes()).decode()}
                        for c, v in zip(self.chunks, self.vectors)],
         }, ensure_ascii=False).encode()
@@ -125,14 +135,15 @@ class Index:
                 return None
             chunks, vectors = [], []
             for c in d["chunks"]:
-                chunks.append(Chunk(c["id"], c["source"], c["page"], c["text"]))
+                chunks.append(Chunk(c["id"], c["source"], c["page"], c["text"], c.get("label", "")))
                 a = array("f")
                 a.frombytes(base64.b64decode(c["vec"]))
                 vectors.append(list(a))
             status = d.get("pdf_status", "ok")
             return cls(d["tender_id"], d["source_hash"], d["fingerprint"], d["model"],
                        chunks, vectors, d.get("built_at", ""),
-                       status if status in PDF_STATUSES else "ok")
+                       status if status in PDF_STATUSES else "ok",
+                       d.get("files", []) if isinstance(d.get("files", []), list) else [])
         except (ValueError, KeyError, TypeError):
             return None
 

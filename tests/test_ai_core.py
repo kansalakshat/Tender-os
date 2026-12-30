@@ -14,7 +14,7 @@ from app.ai import RagError, ask, get_index, settings
 from app.ai import access, cache as ac, evaluate as ev, gemini as gm, guard, pipeline as pl, store as st
 from app.ai.prompt import PROMPT_VERSION
 from app.models import Company, PrivateTender, Source, Tender, User
-from tests.test_ai_pipeline import PAGES, cfg, pages, tender  # noqa: F401
+from tests.test_ai_pipeline import PAGES, cfg, fake_gather, pages, tender  # noqa: F401
 from tests.pdfmaker import make_pdf
 
 
@@ -67,7 +67,7 @@ def test_index_records_whether_the_document_was_read(cfg, pages, monkeypatch):
     assert pl.index_tender(tender(), embedder=e, store=s, cfg=cfg, pdf=b"%PDF-x").pdf_status == "ok"
     assert pl.index_tender(tender(id=8), embedder=e, store=s, cfg=cfg,
                            fetch_pdf=False).pdf_status == "none"
-    monkeypatch.setattr(pl, "fetch", lambda url: None)
+    monkeypatch.setattr(pl, "gather", fake_gather(None))
     failed = pl.index_tender(tender(id=9, document_url="https://eprocure.gov.in/a.pdf"),
                              embedder=e, store=s, cfg=cfg)
     assert failed.pdf_status == "failed" and s.load(9).pdf_status == "failed"
@@ -79,7 +79,7 @@ def test_index_records_whether_the_document_was_read(cfg, pages, monkeypatch):
 def test_a_failed_download_is_retried_after_some_hours_not_on_every_question(cfg, monkeypatch):
     s, e = st.MemoryStore(), gm.FakeEmbedder()
     tries = []
-    monkeypatch.setattr(pl, "fetch", lambda url: tries.append(url))
+    monkeypatch.setattr(pl, "gather", fake_gather(None, tries))
     t = tender(document_url="https://eprocure.gov.in/a.pdf", last_updated_at=datetime(2020, 1, 1))
     get_index(t, embedder=e, store=s, cfg=cfg)
     get_index(t, embedder=e, store=s, cfg=cfg)
@@ -308,3 +308,12 @@ def test_prompt_version_is_in_every_cache_key(cfg, pages):
     assert PROMPT_VERSION in json.dumps(ac.key_parts(7, "h", "what is the emd?"))
     assert k1 == c.key(7, "h", "  WHAT is the EMD?  ") and k1 != c.key(7, "h2", "What is the EMD?")
     assert k1.startswith("ai/answers/7/")
+
+
+def test_index_json_keeps_page_labels_and_refuses_old_versions():
+    from app.ai.chunk import Chunk
+    idx = st.Index(7, "h", "f", "m", [Chunk("a1p1-0", "BoQ", 1, "Item | Qty", "Sheet BoQ1")], [[0.5, 0.25]])
+    back = st.Index.from_json(idx.to_json())
+    assert back.chunks[0].label == "Sheet BoQ1" and back.chunks[0].cite == "BoQ, Sheet BoQ1"
+    old = json.loads(idx.to_json()); old["v"] = 1
+    assert st.Index.from_json(json.dumps(old).encode()) is None      # rebuilt, not misread

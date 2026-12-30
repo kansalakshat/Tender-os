@@ -5,7 +5,17 @@ rules it was given; change it with every edit of SYSTEM_PROMPT.
 """
 from __future__ import annotations
 
-PROMPT_VERSION = "2026-12-25.2"
+import re
+
+# Lines in a document that look like the prompt's own markers ("QUESTION:", "[3] (Bid
+# document, page 2)"): a tender's text could otherwise forge a question or a source.
+_MARKER = re.compile(r"^\s*(SOURCES:|COMPANY PROFILE:|QUESTION:|\[\d+\]\s*\()", re.I)
+
+
+def _quote(text: str) -> str:
+    return "\n".join("| " + line if _MARKER.match(line) else line for line in text.split("\n"))
+
+PROMPT_VERSION = "2026-12-30.1"
 
 SYSTEM_PROMPT = """You are Tenderleo Assistant, the tender helper on tenderleo.com. Tenderleo collects public
 tenders from Indian government portals (CPPP, GeM, state e-procurement sites) and private tenders
@@ -43,10 +53,10 @@ def build(question: str, sources: list, profile: str = "") -> str:
     lines = ["SOURCES:"]
     for n, c in enumerate(sources, 1):
         lines.append(f"[{n}] ({c.cite})")
-        lines.append(c.text)
+        lines.append(_quote(c.text))
         lines.append("")
     lines.append("COMPANY PROFILE:")
-    lines.append(profile.strip() or "(none given)")
+    lines.append(_quote(profile.strip()) or "(none given)")
     lines.append("")
     lines.append("QUESTION:")
     lines.append(question.strip())

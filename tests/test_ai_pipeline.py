@@ -121,13 +121,13 @@ def test_index_round_trips_through_every_store(tmp_path, monkeypatch):
     monkeypatch.setattr(r2, "put", lambda k, d, ct: box.__setitem__(k, (d, ct)))
     monkeypatch.setattr(r2, "get", lambda k: box[k][0] if k in box else (_ for _ in ()).throw(r2.R2Error("404")))
     st.R2Store().save(idx)
-    assert box["ai/index/v1/7.json"][1] == "application/json"
+    assert box["ai/index/v2/7.json"][1] == "application/json"
     for s in (mem, files, st.R2Store()):
         got = s.load(7)
         assert got.chunks == idx.chunks and got.source_hash == "h" and got.built_at == idx.built_at
         assert [[round(x, 5) for x in v] for v in got.vectors] == [[0.6, 0.8], [1.0, 0.0]]
         assert s.load(8) is None
-    assert (tmp_path / "ai/index/v1/7.json").exists()
+    assert (tmp_path / "ai/index/v2/7.json").exists()
     assert st.Index.from_json(b"not json") is None
     assert st.Index.from_json(json.dumps({"v": 99}).encode()) is None
 
@@ -252,9 +252,23 @@ def test_index_without_any_text_is_refused(cfg):
         index_tender(empty, embedder=gm.FakeEmbedder(), store=st.MemoryStore(), cfg=cfg, fetch_pdf=False)
 
 
+def fake_gather(pages=None, calls=None):
+    """documents.gather's stand-in: the tender's documents without a network."""
+    from app.ai.chunk import DOCUMENT, Doc
+    from app.ai.documents import Gathered
+
+    def gather(tender):
+        if calls is not None:
+            calls.append(tender.id)
+        if pages is None:
+            return Gathered([], [{"name": DOCUMENT, "origin": "document", "status": "failed", "reason": "HTTP 503"}])
+        return Gathered([Doc(DOCUMENT, list(pages))], [{"name": DOCUMENT, "origin": "document", "status": "ok"}])
+    return gather
+
+
 def test_get_index_reuses_until_the_tender_or_settings_change(cfg, pages, monkeypatch):
     store, e = st.MemoryStore(), gm.FakeEmbedder()
-    monkeypatch.setattr(pl, "fetch", lambda url: b"%PDF-x")
+    monkeypatch.setattr(pl, "gather", fake_gather(PAGES))
     t = tender(document_url="https://eprocure.gov.in/a.pdf", last_updated_at=datetime(2020, 1, 1))
     get_index(t, embedder=e, store=store, cfg=cfg)
     get_index(t, embedder=e, store=store, cfg=cfg)
@@ -286,7 +300,7 @@ def test_router_sends_hard_questions_to_the_smart_model(cfg):
 
 
 def test_ask_end_to_end_with_fakes_and_the_log_line(cfg, pages, caplog, monkeypatch):
-    monkeypatch.setattr(pl, "fetch", lambda url: b"%PDF-x")
+    monkeypatch.setattr(pl, "gather", fake_gather(PAGES))
     store, gen = st.MemoryStore(), gm.FakeGenerator()
     with caplog.at_level(logging.INFO, logger="ai"):
         a = ask(tender(document_url="https://eprocure.gov.in/a.pdf"), "  What is   the EMD?  ",
@@ -351,7 +365,7 @@ def test_cli_index_and_ask_offline(session_factory, monkeypatch, tmp_path, capsy
     assert "Fake answer from: Tender details" in out and "[1] Tender details" in out
     assert cli.main(["ask", "99", "What is the EMD?", "--fake"]) == 1
     assert cli.main(["ask", "7", "What is the EMD?"]) == 2          # no key
-    assert (tmp_path / "ai/index/v1/7.json").exists()
+    assert (tmp_path / "ai/index/v2/7.json").exists()
 
 
 def test_cli_pdf_asks_about_a_file_without_the_database(tmp_path, capsys, cfg):
@@ -551,12 +565,12 @@ def test_citations_out_of_range_are_dropped_and_pages_come_from_the_code():
 
 def test_the_prompt_asks_for_numbers_only():
     from app.ai import prompt
-    assert prompt.PROMPT_VERSION == "2026-12-25.2"
+    assert prompt.PROMPT_VERSION == "2026-12-30.1"
     assert "never write page numbers" in prompt.SYSTEM_PROMPT
 
 
 def test_ask_returns_the_cited_sources_and_logs_them(cfg, pages, caplog, monkeypatch):
-    monkeypatch.setattr(pl, "fetch", lambda url: b"%PDF-x")
+    monkeypatch.setattr(pl, "gather", fake_gather(PAGES))
 
     class Cites:
         def generate(self, model, system, prompt, max_tokens):

@@ -23,12 +23,13 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from .chunk import Chunk, chunk_tender, details_text, source_hash
+from .chunk import DOCUMENT, Chunk, Doc, chunk_documents, details_text, source_hash
+from .documents import gather
 from .config import Settings, settings as current_settings
 from .errors import RagError
 from .guard import MAX_QUESTION, check_question, clean_answer  # noqa: F401 -- re-exported
 from .gemini import FakeEmbedder, FakeGenerator, GeminiEmbedder, GeminiError, GeminiGenerator
-from .pdf import fetch, read_pages
+from .pdf import read_pages
 from .prompt import PROMPT_VERSION, SYSTEM_PROMPT, build
 from .store import Index, default_store
 
@@ -91,22 +92,39 @@ def _clients(cfg: Settings, fake: bool):
 
 # ---- indexing -------------------------------------------------------------------------
 
+def load_documents(tender, cfg: Settings, pdf: bytes | None = None, fetch_pdf: bool = True, docs=None):
+    """(docs, pdf_status, files) for a tender. `pdf` is the bid document's bytes when
+    the caller already holds them (the CLI, enrich); else every document the tender
+    points to is fetched (app/ai/documents.py). pdf_status: ok (text read), empty
+    (only scanned pages), failed (nothing could be fetched; retried later), none
+    (nothing to fetch). `docs` (already read) skips fetching and reading."""
+    if docs is not None:
+        return list(docs), ("ok" if any(p.strip() for d in docs for p in d.pages) else "empty"), []
+    if pdf is not None:
+        pages = read_pages(pdf, cfg.max_pages)
+        docs = [Doc(DOCUMENT, pages)] if pages else []
+        return docs, ("ok" if any(p.strip() for p in pages) else "empty"), []
+    if not fetch_pdf:
+        return [], "none", []
+    got = gather(tender)
+    if got.docs:
+        status = "ok" if any(p.strip() for d in got.docs for p in d.pages) else "empty"
+    elif any(f.get("status") == "failed" for f in got.status):
+        status = "failed"
+    else:
+        status = "none"
+    return got.docs, status, got.status
+
+
 def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
-                 pdf: bytes | None = None, fetch_pdf: bool = True) -> Index:
-    """Builds and saves a tender's index. `pdf` skips the download when the caller
-    already holds the bytes (enrich does)."""
+                 pdf: bytes | None = None, fetch_pdf: bool = True, docs=None) -> Index:
+    """Builds and saves a tender's index from all of its documents. Only cleaned
+    text is kept (app/ai/privacy.py); the files themselves are not stored."""
     cfg = cfg or current_settings()
     store = store if store is not None else default_store()
-    status = "none"
-    if pdf is None and fetch_pdf and tender.document_url:
-        pdf = fetch(tender.document_url)
-        if not pdf:
-            status = "failed"
+    docs, status, files = load_documents(tender, cfg, pdf, fetch_pdf, docs)
     details = details_text(tender)
-    pages = read_pages(pdf, cfg.max_pages) if pdf else []
-    if pdf:
-        status = "ok" if any(p.strip() for p in pages) else "empty"
-    chunks = chunk_tender(details, pages, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
+    chunks = chunk_documents(details, docs, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
     if not chunks:
         raise RagError("This tender has no text to answer from yet.")
     try:
@@ -114,9 +132,9 @@ def index_tender(tender, *, embedder, store=None, cfg: Settings | None = None,
     except GeminiError as exc:
         log.warning("ai index %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
-    index = Index(tender.id, source_hash(details, pdf, cfg.fingerprint), cfg.fingerprint,
+    index = Index(tender.id, source_hash(details, docs, cfg.fingerprint), cfg.fingerprint,
                   getattr(embedder, "model", ""), chunks, vectors,
-                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), status)
+                  time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), status, files)
     try:
         store.save(index)
     except Exception as exc:                     # noqa: BLE001 -- R2Error, OSError: answer anyway
@@ -171,7 +189,9 @@ def _words(text: str) -> list[str]:
     return [w for w in _TOKEN.findall(text.lower()) if w not in _STOP]
 
 
-def retrieve(index: Index, question: str, qvec: list[float], k: int) -> list[Chunk]:
+def rank(index: Index, question: str, qvec: list[float]) -> list[tuple[float, Chunk]]:
+    """Every chunk with its score, best first: 0.7 x cosine + 0.3 x keyword (idf, scaled
+    to the best keyword match). Scores are for comparing chunks of one question."""
     q = Counter(_words(question))
     docs = [Counter(_words(c.text)) for c in index.chunks]
     n = len(docs)
@@ -182,10 +202,15 @@ def retrieve(index: Index, question: str, qvec: list[float], k: int) -> list[Chu
         kw = sum(idf[w] * min(d[w], 3) for w in q) / (1 + math.log(1 + sum(d.values())))
         scored.append((cos, kw, i, c))
     top_kw = max((s[1] for s in scored), default=0) or 1.0
-    ranked = sorted(scored, key=lambda s: -(0.7 * s[0] + 0.3 * s[1] / top_kw))
+    ranked = sorted(scored, key=lambda s: (-(0.7 * s[0] + 0.3 * s[1] / top_kw), s[2]))
+    return [(0.7 * cos + 0.3 * kw / top_kw, c) for cos, kw, _i, c in ranked]
+
+
+def retrieve(index: Index, question: str, qvec: list[float], k: int) -> list[Chunk]:
+    """The tender details (always) and the k best chunks, in document order."""
     pinned = [c for c in index.chunks if c.page is None][:1]      # the details, always
     out = list(pinned)
-    for _cos, _kw, _i, c in ranked:
+    for _score, c in rank(index, question, qvec):
         if len(out) >= k + len(pinned):
             break
         if c not in out:
