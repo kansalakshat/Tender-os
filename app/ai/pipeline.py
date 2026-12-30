@@ -29,6 +29,7 @@ from .documents import gather
 from .config import Settings, cost_usd, settings as current_settings
 from .errors import RagError
 from .guard import MAX_QUESTION, check_question, clean_answer  # noqa: F401 -- re-exported
+from .numbers import numbers
 from .gemini import FakeEmbedder, FakeGenerator, GeminiEmbedder, GeminiError, GeminiGenerator
 from .pdf import read_pages
 from .prompt import PROMPT_VERSION, SYSTEM_PROMPT, build
@@ -77,6 +78,46 @@ def fix_citations(text: str, sources: list[Chunk]) -> tuple[str, list[int]]:
     return re.sub(r"[ \t]+([.,;:])", r"\1", text).strip(), cited
 
 
+# An answer whose figures could not be found in its sources (BUG-001, 30 Dec 2026).
+UNSUPPORTED = ("I could not confirm this from the tender documents we have. "
+               "Please check the NIT on the official portal.")
+_SENTENCE = re.compile(r"(?<=[.!?\u0964])\s+")
+_PAGE_REF = re.compile(r"\b(?:pages?|p\.)\s*\d+(?:\s*(?:-|to|,|and)\s*\d+)*", re.I)
+
+
+def _cites(text: str) -> list[int]:
+    return [int(n) for m in _CITE.finditer(text) for n in re.findall(r"\d+", m.group(1))]
+
+
+def ground(text: str, sources: list[Chunk], allowed: str = "") -> tuple[str, int]:
+    """(text, removed). Each claim (a sentence, or a line of a list) that states a
+    figure keeps it only when every figure is in a source it cites, or in `allowed`
+    (the question, the company profile). A sentence with no citation of its own is
+    checked against the next citation on its line ("A penalty of Rs 500 ... The cap
+    is 10% [4]."); a figure with no citation at all is unsupported. Page numbers
+    ("page 4") are references, not figures. Claims without figures stay as they are."""
+    ok_anyway = numbers(allowed)
+    lines_out, removed = [], 0
+    for line in (text or "").split("\n"):
+        parts = [x for x in _SENTENCE.split(line) if x.strip()]
+        kept = []
+        for i, claim in enumerate(parts):
+            cited = _cites(claim) or next((c for c in (_cites(x) for x in parts[i + 1:]) if c), [])
+            said = numbers(_PAGE_REF.sub(" ", _CITE.sub(" ", claim))) - ok_anyway
+            if said:
+                backed = set()
+                for n in cited:
+                    if 1 <= n <= len(sources):
+                        backed |= numbers(sources[n - 1].text)
+                if not said <= backed:
+                    removed += 1
+                    continue
+            kept.append(claim)
+        if kept or not line.strip():
+            lines_out.append(" ".join(kept))
+    return "\n".join(lines_out).strip(), removed
+
+
 @dataclass
 class Answer:
     text: str
@@ -92,6 +133,7 @@ class Answer:
     pdf_status: str = ""                                 # of the index it came from
     request_id: str = ""
     scores: list = field(default_factory=list)          # retrieval score of each source, in order
+    unsupported: int = 0                                 # claims removed: a figure not in their sources
 
     @property
     def references(self) -> list[str]:
@@ -314,14 +356,21 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
         log.warning("ai ask %s: %s", tender.id, exc)
         raise RagError("The AI assistant is busy. Please try again in a minute.") from None
     t3 = time.monotonic()
-    text, cited = fix_citations(got.text, sources)
+    text, removed = ground(got.text, sources, allowed=f"{q}\n{profile}")
+    if removed and not re.search(r"[A-Za-z\u0900-\u097F]{3}", _CITE.sub("", text)):
+        text = UNSUPPORTED                    # nothing true is left to say
+    elif removed and not _CITE.search(text) and _CITE.search(got.text):
+        text = UNSUPPORTED                    # what is left cites nothing: it was the claims that went
+    text, cited = fix_citations(text, sources)
     answer = Answer(clean_answer(text), got.model, sources, PROMPT_VERSION, got.tokens_in,
                     got.tokens_out,
                     {"index_ms": round((t1 - t0) * 1000), "retrieve_ms": round((t2 - t1) * 1000),
                      "generate_ms": round((t3 - t2) * 1000)}, cited, fallback_from,
                     pdf_status=index.pdf_status, request_id=request_id,
-                    scores=[round(score_of[c.id], 3) for c in sources])
-    if use_cache and answer.text:
+                    scores=[round(score_of[c.id], 3) for c in sources], unsupported=removed)
+    if removed:
+        log.warning("ai ask %s: %d claim(s) with a figure not in their sources removed", tender.id, removed)
+    if use_cache and answer.text and not removed:      # an answer that had to be cut is asked again next time
         cache.put(tender.id, index.source_hash, q, answer, version)
     _log(tender, answer, q)
     return answer
@@ -335,6 +384,7 @@ def _log(tender, answer: Answer, q: str) -> None:
         "event": "ai.ask", "request_id": answer.request_id, "tender_id": tender.id, "model": answer.model,
         "prompt": answer.prompt_version, "chunks": [c.id for c in answer.sources],
         "cited": answer.cited, "fallback_from": answer.fallback_from, "cached": answer.cached,
-        "scores": answer.scores, "pdf": answer.pdf_status, "tokens_in": answer.tokens_in,
+        "scores": answer.scores, "unsupported": answer.unsupported, "pdf": answer.pdf_status,
+        "tokens_in": answer.tokens_in,
         "tokens_out": answer.tokens_out, "cost_usd": cost,
         "question_chars": len(q), **answer.timings}))

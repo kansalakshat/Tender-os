@@ -7,6 +7,8 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
+import re
+
 import pytest
 
 from app import r2
@@ -166,8 +168,18 @@ class Counting:
         self.calls = 0
 
     def generate(self, model, system, prompt, max_tokens):
+        """The EMD as the sources state it, citing the one that does: a grounded
+        answer (app/ai/pipeline.ground), so it is kept and cached."""
         self.calls += 1
-        return gm.Generated("EMD is Rs 44,000 [2].", model, 100, 10)
+        n, emd = 1, None
+        for line in prompt.splitlines():
+            if line.startswith("[") and "] (" in line:
+                n = int(line[1:line.index("]")])
+            m = re.search(r"EMD[^0-9\n]{0,40}?(\d[\d,]*)", line)
+            if m and emd is None and not line.startswith("["):
+                emd = (n, m.group(1))
+        text = f"EMD is Rs {emd[1]} [{emd[0]}]." if emd else "The EMD is in the bid document [1]."
+        return gm.Generated(text, model, 100, 10)
 
 
 def test_the_same_question_is_answered_from_the_cache(cfg, pages):

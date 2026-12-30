@@ -57,9 +57,10 @@ def index(golden_tender, golden_docs, embedder, cfg):
 
 class Recording:
     """A generator that records every call and answers with `reply` (text or a
-    callable of the prompt), or raises `fail` (one error, or a list consumed in order)."""
+    callable of the prompt; by default the EMD, citing its source), or raises `fail`
+    (one error, or a list consumed in order)."""
 
-    def __init__(self, reply="The EMD is Rs 50,000 [2].", fail=None, delay=0.0):
+    def __init__(self, reply=None, fail=None, delay=0.0):
         self.reply, self.fail, self.delay = reply, fail, delay
         self.calls = []
         self._lock = threading.Lock()
@@ -74,8 +75,20 @@ class Recording:
             time.sleep(self.delay)
         if fail:
             raise fail
-        text = self.reply(prompt) if callable(self.reply) else self.reply
+        reply = self.reply if self.reply is not None else _grounded_emd
+        text = reply(prompt) if callable(reply) else reply
         return gm.Generated(text, model, len(prompt) // 4, len(text) // 4)
+
+
+def _grounded_emd(prompt: str) -> str:
+    """The default answer: the EMD, citing the source that states it (or none)."""
+    n = None
+    for line in prompt.splitlines():
+        if line.startswith("[") and "] (" in line:
+            n = int(line[1:line.index("]")])
+        elif "EMD Amount 50000" in line and n is not None:
+            return f"The EMD is Rs 50,000 [{n}]."
+    return "The EMD is stated in the bid document [1]."
 
 
 @pytest.fixture

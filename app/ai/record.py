@@ -227,27 +227,7 @@ _PREVAILS = re.compile(r"prevail|supersed|supersession|overrid|take[s]? preceden
 _SPACE = re.compile(r"\s+")
 
 
-_SCALE = {"lakh": 100_000, "lakhs": 100_000, "lac": 100_000, "lacs": 100_000,
-          "crore": 10_000_000, "crores": 10_000_000, "cr": 10_000_000}
-
-
-def _plain_number(n: str) -> str:
-    n = n.replace(",", "").rstrip(".")
-    if "." in n:
-        n = n.rstrip("0").rstrip(".")
-    return n.lstrip("0") or "0"
-
-
-def _numbers(text: str) -> set[str]:
-    """The numbers a text states, written plainly ("5,00,000" -> "500000", "3.00" -> "3").
-    "25 Lakh" also states 2500000, and "1.5 Crore" 15000000."""
-    out = set()
-    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr)?\b", text or "", re.I):
-        n = _plain_number(m.group(1))
-        out.add(n)
-        if m.group(2):
-            out.add(_plain_number(f"{float(n) * _SCALE[m.group(2).lower()]:.2f}"))
-    return out
+from .numbers import _plain_number, numbers as _numbers  # noqa: E402 -- one rule for every check
 
 
 # This prompt's own markers, besides the chat's (SOURCES:, QUESTION:, [n] (...)).
