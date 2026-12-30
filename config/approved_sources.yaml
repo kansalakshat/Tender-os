@@ -525,3 +525,19 @@ sources:
       carries its own CSRF token -- the browser issues that request itself, so no
       token is replayed and no anti-bot measure is evaded. 43,646 bids live as of
       the verification date.
+
+  - domain: fulfilment.gem.gov.in
+    name: GeM buyer documents (ATC, SLA, annexures)
+    license: public-published
+    robots_verified_on: 2026-12-30
+    verified_by: permission stated by amul0016 on 2026-12-30; robots.txt checked in Chrome the same day
+    paths: ["/contract/slafds"]
+    notes: >
+      The buyer's own terms (ATC, SLA, annexures) that a GeM bid PDF links to, as
+      https://fulfilment.gem.gov.in/contract/slafds?fileDownloadPath=<file>. Read only
+      by app/ai/documents.py, only when a user asks the AI about that bid, and
+      through GeM's shared pace (app/gem_pace.py). robots.txt answers HTTP 404 (no
+      restrictions) on 2026-12-29 and 2026-12-30. Redirects are not followed, and an
+      answer that is not a document (a login or CAPTCHA page) is skipped, never
+      solved (rule #3). Not yet done: reading the site's terms of use, and a check by
+      hand that the download needs no CAPTCHA or login.
