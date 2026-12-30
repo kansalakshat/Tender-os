@@ -227,19 +227,23 @@ class PartnerConnector(BaseConnector):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._easing = threading.Lock()
-        self._eased_at = 0.0            # when the pace was last slowed
+        self._eased_at = 0.0            # when the pace was last slowed (time.perf_counter)
         self._usual: float | None = None    # the pace to return to, while slowed
         self._good = 0                  # good answers in a row, while slowed
 
     def request(self, method: str, url: str, **kwargs):
         """BaseConnector.request, easing off while the site is busy."""
         self._waited.busy = False
-        started = time.monotonic()
+        # perf_counter, not monotonic: on Windows monotonic moves in ~16 ms steps, so a
+        # request started in the same step as a slowdown looked like a new busy sign and
+        # one hiccup took the pace to SLOWEST (tests/test_partner.py failed there too).
+        # perf_counter tells a later request from an earlier one; "<=" in _ease covers the rest.
+        started = time.perf_counter()
         waited = getattr(self._waited, "total", 0.0)
         try:
             return super().request(method, url, **kwargs)
         finally:
-            took = time.monotonic() - started - (getattr(self._waited, "total", 0.0) - waited)
+            took = time.perf_counter() - started - (getattr(self._waited, "total", 0.0) - waited)
             self._ease(started, took > SLOW or self._waited.busy)
 
     def _ease(self, started: float, busy: bool) -> None:
@@ -248,12 +252,14 @@ class PartnerConnector(BaseConnector):
                 self._good = 0
                 # Requests already under way when the pace was slowed are the same busy
                 # moment: counted again, one hiccup would take the pace to SLOWEST.
-                if started < self._eased_at or self.rate_limit_seconds >= SLOWEST:
+                # "<=": started in the very tick of the slowdown is still that moment, so a
+                # clock that does not move between them cannot count one hiccup twice.
+                if started <= self._eased_at or self.rate_limit_seconds >= SLOWEST:
                     return
                 if self._usual is None:
                     self._usual = self.rate_limit_seconds
                 self.rate_limit_seconds = min(self.rate_limit_seconds * 2, SLOWEST)
-                self._eased_at = time.monotonic()
+                self._eased_at = time.perf_counter()
             elif self._usual is None:
                 return
             else:
