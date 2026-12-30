@@ -6,6 +6,10 @@ Rules first, AI last, so a synopsis costs as little as possible:
    for GeM the bid PDF's fixed labels (app/ai/gemfacts.py). These fill the header,
    the four boxes, "Tender at a glance", the key dates, eligibility and MSME check,
    and most of the notes. Each fact keeps the page it came from.
+   The Tender Record (app/ai/record.py, kept per tender) adds what only its own AI
+   call found, each fact grounded word for word in a document page: a gap the rules
+   left, or a value a corrigendum or a prevailing attachment changes. Its conflicts
+   and the buyer's special conditions come first in the notes.
 2. One AI call (the fast model, JSON out) for what only reading can give: the
    requirement table, scope, penalties, marks, extra rates and the risks worth a
    note. It gets the facts as KNOWN FACTS (not to repeat), and only the buyer's own
@@ -31,16 +35,17 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from ..compliance import scrub_personal
-from . import gemfacts
+from . import gemfacts, record as rec
 from .chunk import DOCUMENT, Chunk, chunk_documents, details_text
 from .config import Settings, settings as current_settings
+from .errors import RagError
 from .gemini import GeminiError, GeminiGenerator
 from .pipeline import _BUSY, load_documents
 from .store import default_blobs
 
 log = logging.getLogger("ai")
 
-SYNOPSIS_VERSION = "2026-12-29.3"
+SYNOPSIS_VERSION = "2026-12-30.1"
 CAPS = {"requirements": 8, "rates": 5, "evaluation": 8, "scope": 6, "penalties": 6, "suits": 3, "notes": 5}
 MAX_TEXT = 240
 _ROOT = Path(__file__).resolve().parents[2]
@@ -143,6 +148,93 @@ def _facts(tender, pages: list[str]) -> dict:
     for key, fact in (gemfacts.read_pages(pages) if pages else {}).items():
         f[key] = (fact.value, fact.page)
     return f
+
+
+# The Tender Record's fields (app/ai/record.py) -> this module's fact keys.
+_FROM_RECORD = {
+    "emd_rs": "emd_rs", "turnover_rs": "turnover_rs", "estimated_value_rs": "estimated_value",
+    "validity_days": "validity_days", "experience_years": "experience_years", "epbg_months": "epbg_months",
+    "option_clause_pct": "option_clause_pct", "epbg_percent": "epbg_percent", "bid_end": "bid_end",
+    "bid_opening": "bid_opening", "prebid": "prebid", "published": "published",
+    "contract_period": "contract_period", "bid_type": "bid_type", "evaluation_method": "evaluation_method",
+    "local_office_state": "local_presence", "payment_terms": "payment_terms",
+    "mse_relaxation": "mse_relaxation", "startup_relaxation": "startup_relaxation",
+    "reverse_auction": "reverse_auction", "mse_purchase_preference": "mse_margin",
+}
+_LABEL = {"bid_end": "Bid end", "bid_opening": "Bid opening", "prebid": "Pre-bid meeting", "emd_rs": "EMD",
+          "turnover_rs": "Turnover", "experience_years": "Experience", "estimated_value_rs": "Estimated value",
+          "contract_period": "Contract period", "epbg_percent": "Performance security"}
+_SCALE = {"lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "crore": 1e7, "crores": 1e7, "cr": 1e7}
+
+
+def _typed(field: str, value: str):
+    """A record value (text, as the AI wrote it) in the type this module uses, or None."""
+    kind, v = rec.FIELDS[field], str(value).strip()
+    if v.lower().startswith("not required"):
+        return False
+    if kind == "money":
+        m = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|crores?|cr)?\b", v, re.I)
+        return float(m.group(1).replace(",", "")) * _SCALE.get((m.group(2) or "").lower(), 1) if m else None
+    if kind in ("int", "percent"):
+        nums = re.findall(r"\d+(?:\.\d+)?", v)
+        if not nums:
+            return None
+        n = float(nums[-1])
+        return int(n) if kind == "int" or n.is_integer() else n
+    if kind == "datetime":
+        d, t = re.search(r"\d{2}-\d{2}-\d{4}", v), re.search(r"\b\d{2}:\d{2}", v)
+        return f"{d.group(0)} {t.group(0)}" if d and t else (d.group(0) if d else None)
+    if kind == "date":
+        d = re.search(r"\d{2}-\d{2}-\d{4}", v)
+        return d.group(0) if d else None
+    if kind == "yesno":
+        return v.lower().startswith("yes")
+    return v
+
+
+def _with_record(f: dict, record: dict) -> list[dict]:
+    """The record's AI facts into `f` where the rules left a gap, or where a corrigendum
+    or a prevailing attachment won; returns notes on its conflicts and special conditions."""
+    won = {c["field"] for c in record.get("conflicts", []) if c.get("kept") != "bid document"}
+    for field, fact in record.get("facts", {}).items():
+        key = _FROM_RECORD.get(field)
+        if fact.get("how") != "ai" or key is None or (key in f and field not in won):
+            continue
+        value, page = _typed(field, fact["value"]), fact.get("page")
+        if value is None:
+            continue
+        if field == "emd_rs" and value is False:
+            f.pop("emd_rs", None)
+            f["emd_required"] = (False, page)
+        elif field == "epbg_percent" and value is False:
+            f.pop("epbg_percent", None)
+            f["epbg_required"] = (False, page)
+        elif field == "mse_purchase_preference":
+            f["mse_preference"] = (value is not False, page)
+            if value is not False:
+                f["mse_margin"] = (int(value), page)
+        elif field in ("mse_relaxation", "startup_relaxation"):
+            f[key] = ("Yes" if value else "No", page)
+            if field == "mse_relaxation" and value and "complete" in str(fact["value"]).lower():
+                f["mse_relaxation_full"] = (True, page)
+        else:
+            f[key] = (value, page)
+    def said(v):
+        return ("Yes" if v else "No") if isinstance(v, bool) else v
+    notes = []
+    for c in record.get("conflicts", []):
+        b, o = c["bid_document"], c["other"]
+        label = _LABEL.get(c["field"], c["field"].replace("_", " ").capitalize())
+        kept = {"corrigendum": "the corrigendum is newer and is used",
+                "attachment": f"{o['file']} says it prevails and is used"}.get(c.get("why"),
+                                                                               "the bid document's value is used")
+        notes.append({"text": f"{label}: the bid document says {said(b['value'])}, {o['file']} says {said(o['value'])}; {kept}.",
+                      "pages": sorted({p for p in (b.get("page"), o.get("page")) if p})})
+    sc = record.get("facts", {}).get("special_conditions")
+    if sc and sc.get("how") == "ai":
+        notes.append({"text": f"Buyer's conditions: {sc['value']}.",
+                      "pages": sorted({sc.get("page"), *sc.get("pages", [])} - {None})})
+    return notes
 
 
 def _v(f, key, default=None):
@@ -674,15 +766,34 @@ def make(tender, *, source_name: str, cfg: Settings | None = None, generator=Non
     # GeM's form facts come from the bid document; every document feeds the AI part.
     pages = docs[0].pages if docs and docs[0].name == DOCUMENT else []
     f = _facts(tender, pages)
-    syn = _rules(tender, f, source_name, documents)
     details = details_text(tender)
     chunks = chunk_documents(details, docs, words=cfg.chunk_words, overlap=cfg.chunk_overlap)
     wanted_ai = cfg.enabled and any(c.page for c in chunks)
+    spent = []
+
+    def spend_once():                       # the record's call and this one count as one synopsis
+        if not spent:
+            spent.append(1)
+            if on_spend is not None:
+                on_spend()
     if wanted_ai:
-        if on_spend is not None:
-            on_spend()
         # The smart model reading a whole bid can take a while: 90 s (Vercel allows 300).
         generator = generator or GeminiGenerator(cfg.api_key, thinking=cfg.thinking, timeout=max(cfg.timeout, 90))
+    # The Tender Record (kept, so made once): rules, then the AI's grounded facts and
+    # conflicts. Only its AI facts are new here; a failure leaves the rules as they were.
+    try:
+        record = rec.build(tender, cfg=cfg, generator=generator, blobs=blobs,          # it checks the key itself
+                           docs=docs, on_spend=spend_once)
+        record_notes = _with_record(f, record)
+    except RagError:
+        raise                                # a daily limit: nothing is spent
+    except Exception as exc:                 # noqa: BLE001 -- the synopsis goes on without it
+        log.warning("synopsis %s: the record failed: %s", tender.id, exc.__class__.__name__)
+        record_notes = []
+    syn = _rules(tender, f, source_name, documents)
+    syn["notes"] = (record_notes + syn["notes"])[:CAPS["notes"]]
+    if wanted_ai:
+        spend_once()
         sources = _select(chunks, _budget())
         prompt = _prompt(syn, sources)
         # The smart model writes it (made once per tender, accuracy first); the fast

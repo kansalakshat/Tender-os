@@ -27,12 +27,21 @@ def gem(monkeypatch):
 
 
 class Gen:
-    """Answers the synopsis call with `reply` (a dict, or a raw string)."""
+    """Answers the synopsis call with `reply` (a dict, or a raw string). The Tender
+    Record's own call (its schema) is answered apart, with `record` ({"facts": []}: no
+    AI facts) and counted in `record_calls`, so `calls` is the synopsis' calls only."""
 
-    def __init__(self, reply=None, fail=None):
+    def __init__(self, reply=None, fail=None, record=None):
         self.reply, self.fail, self.calls, self.prompts = reply, fail, 0, []
+        self.record, self.record_calls, self.record_prompts = record or {"facts": []}, 0, []
 
     def generate(self, model, system, prompt, max_tokens, json_schema=None):
+        from app.ai import record as rec
+        if json_schema is rec.SCHEMA:
+            self.record_calls += 1
+            self.record_prompts.append((model, prompt))
+            text = self.record if isinstance(self.record, str) else json.dumps(self.record)
+            return gm.Generated(text, model, 400, 100)
         self.calls += 1
         self.prompts.append((model, system, prompt, json_schema))
         if self.fail:
@@ -173,7 +182,7 @@ def test_a_bad_or_failed_ai_answer_still_gives_the_rules_synopsis(gem, cfg, monk
     s = make(cfg=sy_cfg(), generator=Gen(reply, fail), blobs=blobs)
     assert s["ai"] is False and s["ref"] == "GEM/2026/B/8293735" and s["boxes"]
     assert s["ai_error"]                       # the reason, for the log and the CLI
-    assert not blobs.data                       # not kept: the next try may get the AI part
+    assert sy._key(7) not in blobs.data           # not kept: the next try may get the AI part
 
 
 def test_the_daily_limit_stops_before_the_ai_call(gem, cfg, monkeypatch):
@@ -364,3 +373,148 @@ def test_money_keeps_the_paise_the_document_prints():
     assert inr(409004.52) == "₹4,09,004.52"
     assert inr(1952971) == inr(1952971.0) == "₹19,52,971"
     assert inr(999.5) == "₹999.50" and inr(100000) == "₹1,00,000"
+
+
+# ---- the Tender Record feeds the synopsis (app/ai/record.py) -------------------------------------------
+
+CORR = "CORRIGENDUM 1 dated 25-11-2026. The bid end date is extended. New Bid End Date/Time 07-12-2026 14:00:00."
+ATC = ("Section: Buyer terms. Salaries and wages of the deployed staff shall be the first claim on the contractor "
+       "and paid by the 7th of every month. Biometric attendance shall be marked by every guard at the school gate.")
+
+
+@pytest.fixture
+def with_docs(monkeypatch):
+    """The synopsis reads these documents (the bid form first) instead of fetching."""
+    from app.ai.chunk import DOCUMENT, Doc
+
+    def use(*extra):
+        docs = [Doc(DOCUMENT, GEM_PAGES)] + list(extra)
+        monkeypatch.setattr(sy, "load_documents", lambda t, cfg, pdf, fetch: (list(docs), "ok", []))
+    return use
+
+
+def n_of(prompt, text):
+    n = None
+    for line in prompt.splitlines():
+        if line.startswith("[") and "] (" in line:
+            n = int(line[1:line.index("]")])
+        elif text in line and n is not None:
+            return n
+    raise AssertionError(text)
+
+
+class RecordGen(Gen):
+    """The record's call answers with facts made from its prompt by `make_facts`."""
+
+    def __init__(self, make_facts, **kw):
+        super().__init__(AI, **kw)
+        self.make_facts = make_facts
+
+    def generate(self, model, system, prompt, max_tokens, json_schema=None):
+        from app.ai import record as rec
+        if json_schema is rec.SCHEMA:
+            self.record = self.make_facts(prompt)
+        return super().generate(model, system, prompt, max_tokens, json_schema)
+
+
+def test_a_corrigendum_date_reaches_the_synopsis_with_its_page_and_a_note(cfg, monkeypatch, with_docs):
+    from app.ai.chunk import Doc
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    with_docs(Doc("Attachment: Corrigendum", [CORR]))
+    quote = "New Bid End Date/Time 07-12-2026 14:00:00"
+    g = RecordGen(lambda p: {"facts": [{"field": "bid_end", "value": "07-12-2026 14:00", "source": n_of(p, quote),
+                                        "quote": quote}]})
+    s = make(cfg=sy_cfg(), generator=g)
+    events = {d["event"]: d for d in s["dates"]}
+    assert events["Bid submission end"]["when"] == "07-12-2026 14:00" and events["Bid submission end"]["pages"] == [1]
+    assert s["boxes"][2]["value"] == "7 Dec 2026, 14:00"
+    first = s["notes"][0]
+    assert "Bid end" in first["text"] and "Corrigendum" in first["text"] and "newer" in first["text"]
+    assert g.record_calls == 1 and g.calls == 1
+
+
+def test_a_fact_only_the_ai_found_fills_its_gap(cfg, monkeypatch, with_docs):
+    from app.ai.chunk import Doc
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    pages = ["Bid Number : GEM/2026/B/1 /Type of Bid Two Packet Bid /Evaluation Method Total value wise evaluation /"]
+    monkeypatch.setattr(sy, "load_documents", lambda t, cfg, pdf, fetch: (
+        [Doc("Bid document", pages), Doc("Attachment: NIT", [
+            "Section: Eligibility. Past experience of 4 years in similar security services is required of the bidder."])],
+        "ok", []))
+    quote = "Past experience of 4 years in similar security services"
+    g = RecordGen(lambda p: {"facts": [{"field": "experience_years", "value": "4 years", "source": n_of(p, quote),
+                                        "quote": quote}]})
+    s = make(cfg=sy_cfg(), generator=g)
+    exp = rows(s, "eligibility")["Experience"]
+    assert "4 years" in exp["value"] and exp["pages"] == [1]
+
+
+def test_an_ungrounded_record_fact_never_reaches_the_synopsis(cfg, monkeypatch, with_docs):
+    from app.ai.chunk import Doc
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    with_docs(Doc("Attachment: Corrigendum", [CORR]))
+    g = RecordGen(lambda p: {"facts": [{"field": "bid_end", "value": "20-12-2026 10:00",
+                                        "source": n_of(p, "New Bid End"), "quote": "New Bid End Date/Time 20-12-2026"}]})
+    s = make(cfg=sy_cfg(), generator=g)
+    events = {d["event"]: d for d in s["dates"]}
+    assert events["Bid submission end"]["when"] == "30-11-2026 14:00"
+    assert not any("20-12-2026" in n["text"] or "20 Dec" in n["text"] for n in s["notes"])
+
+
+def test_the_buyers_conditions_become_a_note(cfg, monkeypatch, with_docs):
+    from app.ai.chunk import Doc
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    with_docs(Doc("Attachment: ATC", [ATC]))
+    quote = "Biometric attendance shall be marked by every guard at the school gate"
+    g = RecordGen(lambda p: {"facts": [{"field": "special_conditions", "value": "biometric attendance by every guard",
+                                        "source": n_of(p, quote), "quote": quote}]})
+    s = make(cfg=sy_cfg(), generator=g)
+    note = next(n for n in s["notes"] if n["text"].startswith("Buyer's conditions"))
+    assert "biometric attendance" in note["text"] and note["pages"] == [1]
+
+
+def test_the_daily_limit_counts_the_two_calls_as_one_synopsis(gem, cfg, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    g, spent = Gen(AI), []
+    make(cfg=sy_cfg(), generator=g, on_spend=lambda: spent.append(1))
+    assert spent == [1] and g.record_calls == 1 and g.calls == 1
+
+
+def test_a_limit_reached_stops_both_calls(gem, cfg, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    g = Gen(AI)
+
+    def over():
+        raise LimitReached("You have used today's AI synopses.")
+    with pytest.raises(LimitReached):
+        make(cfg=sy_cfg(), generator=g, on_spend=over)
+    assert g.calls == 0 and g.record_calls == 0
+
+
+def test_a_broken_record_does_not_stop_the_synopsis(gem, cfg, monkeypatch):
+    from app.ai import record as rec
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+
+    def broken(*a, **k):
+        raise ValueError("bug in the record")
+    monkeypatch.setattr(rec, "build", broken)
+    s = make(cfg=sy_cfg(), generator=Gen(AI))
+    assert s["ai"] is True and s["ref"] == "GEM/2026/B/8293735"
+
+
+def test_without_a_key_the_record_adds_nothing_and_costs_nothing(gem, cfg):
+    g = Gen(AI)
+    s = make(generator=g)
+    assert g.calls == 0 and g.record_calls == 0 and s["ai"] is False
+    assert not any(n["text"].startswith(("Buyer's conditions", "Bid end:")) for n in s["notes"])
+
+
+@pytest.mark.parametrize("field,value,want", [
+    ("emd_rs", "Rs 50,000", 50000.0), ("turnover_rs", "25 Lakh", 2_500_000.0), ("emd_rs", "not required", False),
+    ("experience_years", "3 years", 3), ("epbg_percent", "3.00%", 3), ("bid_end", "07-12-2026 14:00:00", "07-12-2026 14:00"),
+    ("published", "Dated 19-11-2026", "19-11-2026"), ("reverse_auction", "No", False), ("reverse_auction", "Yes", True),
+    ("mse_purchase_preference", "L1 + 15%", 15), ("payment_terms", "within 10 days", "within 10 days"),
+    ("experience_years", "several", None),
+])
+def test_record_values_take_this_modules_types(field, value, want):
+    assert sy._typed(field, value) == want
