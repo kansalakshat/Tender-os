@@ -30,6 +30,7 @@ from .config import Settings, cost_usd, settings as current_settings
 from .errors import RagError
 from .guard import MAX_QUESTION, check_question, clean_answer  # noqa: F401 -- re-exported
 from .numbers import numbers
+from .privacy import clean_question
 from .gemini import FakeEmbedder, FakeGenerator, GeminiEmbedder, GeminiError, GeminiGenerator
 from .pdf import read_pages
 from .prompt import PROMPT_VERSION, SYSTEM_PROMPT, build
@@ -305,7 +306,8 @@ def ask(tender, question: str, *, profile: str = "", store=None, cfg: Settings |
     answer never uses up anyone's quota."""
     cfg = cfg or current_settings()
     request_id = request_id or uuid.uuid4().hex[:16]
-    q = check_question(question)
+    q = check_question(question)                  # also takes personal data out (BUG-003)
+    profile = clean_question(profile) if profile else profile
     if embedder is None or generator is None:
         e, g = _clients(cfg, fake)
         embedder, generator = embedder or e, generator or g

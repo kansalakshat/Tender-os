@@ -16,7 +16,7 @@ import unicodedata
 
 from ..compliance import scrub_personal
 from .errors import QuestionError
-from .privacy import clean_text
+from .privacy import clean_question, clean_text
 
 MAX_QUESTION = 1000
 MAX_ANSWER_CHARS = 6000
@@ -51,7 +51,8 @@ _REFUSAL = "I can only answer questions about this tender."
 
 
 def check_question(question: str) -> str:
-    """The question, trimmed, or QuestionError/Refused with a message for the user."""
+    """The question, trimmed and without personal data (an email, a mobile, an account,
+    a PAN...), or QuestionError/Refused with a message for the user."""
     q = re.sub(r"\s+", " ", question or "").strip()
     if len(q) < 3:
         raise QuestionError("Please type a question about this tender.")
@@ -59,7 +60,7 @@ def check_question(question: str) -> str:
         raise QuestionError(f"Please keep the question under {MAX_QUESTION} characters.")
     if _INJECTION.search(_plain(q)):
         raise Refused(_REFUSAL)
-    return q
+    return clean_question(q)
 
 
 def clean_answer(text: str) -> str:

@@ -46,6 +46,27 @@ def clean_text(text: str) -> str:
     return _IFSC.sub(REMOVED, text)
 
 
+# In what a user types (a question, a company profile) more is personal than in a tender:
+# a PAN, an Aadhaar number, or a bare long number (an account, an Aadhaar, a phone with
+# its code). Tender references keep their letters and slashes (GEM/2026/B/8307111),
+# amounts their commas, and figures of up to ten digits stay.
+_PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+_AADHAAR = re.compile(r"(?<![\d/])\d{4}[ -]\d{4}[ -]\d{4}(?![\d/])")
+_LONG_NUMBER = re.compile(r"(?<![\w/.-])\d{11,18}(?![\w/-])")
+_REDACTED = re.compile(r"\[redacted[^\]]*\]")
+
+
+def clean_question(text: str) -> str:
+    """A user's own text without personal data, before it is embedded, sent to the
+    model, cached or logged (BUG-003, 30 Dec 2026)."""
+    from ..compliance import scrub_personal
+    text = _REDACTED.sub(REMOVED, scrub_personal(text or ""))
+    text = clean_text(text)
+    for pattern in (_PAN, _AADHAAR, _LONG_NUMBER):
+        text = pattern.sub(REMOVED, text)
+    return text
+
+
 def _drop_names(lines: list[str]) -> list[str]:
     out, skipping = [], False
     for i, line in enumerate(lines):
