@@ -129,8 +129,17 @@ def _why_not(url: str, ua: str, client: httpx.Client) -> str | None:
     return None
 
 
+# GeM hosts that share GeM's one pace: its buyer documents are GeM too, and a burst
+# there must not add to what bidplus already allows us.
+_GEM_HOSTS = {"fulfilment.gem.gov.in"}
+
+
+def _paced(url: str) -> bool:
+    return gem_pace.covers(url) or (urlsplit(url).hostname or "").lower() in _GEM_HOSTS
+
+
 def _fetch(url: str, ua: str, client: httpx.Client) -> tuple[bytes | None, str]:
-    gem = gem_pace.covers(url)
+    gem = _paced(url)
     body = bytearray()
     try:
         if gem:

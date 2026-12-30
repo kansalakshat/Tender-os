@@ -179,3 +179,54 @@ def test_no_contact_email_means_no_request(env, monkeypatch):
 def test_a_tender_with_no_documents(env):
     got = dc.gather(tender(), client=client(Site({})))
     assert got.docs == [] and got.status == []
+
+
+# ---- fulfilment.gem.gov.in: the buyer's ATC / SLA files (approved 30 Dec 2026) -----------------------
+
+SLA = "https://fulfilment.gem.gov.in/contract/slafds?fileDownloadPath=ATC.pdf"
+
+
+def test_the_real_allowlist_approves_gem_atc_files_only_where_meant():
+    from app.connectors.base import load_approved_sources
+    approved = load_approved_sources()
+    assert approved["fulfilment.gem.gov.in"]["paths"] == ["/contract/slafds"]
+    assert "bidplus.gem.gov.in" in approved and "admin.gem.gov.in" not in approved
+
+
+@pytest.fixture
+def with_fulfilment(env, monkeypatch):
+    paced = []
+    monkeypatch.setattr(dc, "approved_hosts",
+                        lambda: {"files.partner.test", "bidplus.gem.gov.in", "fulfilment.gem.gov.in"})
+    monkeypatch.setattr(dc.gem_pace, "wait", lambda: paced.append("wait"))
+    monkeypatch.setattr(dc.gem_pace, "answered", lambda: paced.append("answered"))
+    return paced
+
+
+def test_an_atc_linked_from_the_bid_is_read_through_gems_pace(with_fulfilment):
+    raw = {"links": [{"label": "SLA / annexure", "url": SLA}]}
+    site = Site({"https://bidplus.gem.gov.in/showbidDocument/1": NIT, SLA: ATC})     # no robots.txt: 404
+    got = dc.gather(tender(raw=raw, document_url="https://bidplus.gem.gov.in/showbidDocument/1"), client=client(site))
+    assert names(got) == ["Bid document", "Attachment: SLA / annexure"]
+    assert "PENALTY CLAUSE" in got.docs[1].pages[0]
+    assert with_fulfilment.count("wait") == 2 == with_fulfilment.count("answered")   # the bid and the ATC
+
+
+@pytest.mark.parametrize("answer,why", [
+    (httpx.Response(200, html="<html><body>Enter the captcha</body></html>"), "not a document"),
+    (httpx.Response(302, headers={"Location": "https://fulfilment.gem.gov.in/login"}), "redirect"),
+    (httpx.Response(403), "HTTP 403"),
+])
+def test_a_login_captcha_or_refusal_is_skipped_never_worked_around(with_fulfilment, answer, why):
+    site = Site({SLA: answer})
+    got = dc.gather(tender(raw={"links": [{"label": "SLA", "url": SLA}]}), client=client(site))
+    assert got.docs == []
+    [s] = [s for s in got.status if s["name"] == "Attachment: SLA"]
+    assert s["status"] in ("skipped", "failed") and why in s["reason"]
+    assert [u for u in site.asked if "fulfilment" in u and "robots" not in u] == [SLA]   # asked once, no retry
+
+
+def test_a_robots_txt_that_disallows_is_still_obeyed(with_fulfilment):
+    site = Site({SLA: ATC}, robots={"fulfilment.gem.gov.in": "User-agent: *\nDisallow: /contract/\n"})
+    got = dc.gather(tender(raw={"links": [{"label": "SLA", "url": SLA}]}), client=client(site))
+    assert got.docs == [] and SLA not in site.asked
