@@ -38,3 +38,8 @@ th, td { border: 1px solid var(--line); padding: 4px 7px; vertical-align: top; t
 .syn-made { color: var(--muted); font-size: 7.5pt; margin-top: 10px; }
 .syn-ref { color: var(--muted); font-size: 7.5pt; margin: 0 0 2px; }
 @media print { .syn-page { padding: 0; max-width: none; } }
+.syn-tools { max-width: 186mm; margin: 0 auto; padding: 10px 0 0; text-align: right; }
+.syn-print { min-height: 44px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--blue); color: #fff;
+  font: 600 11pt "Inter", "Segoe UI", Arial, sans-serif; cursor: pointer; }
+.syn-print:hover { background: var(--blue-ink); }
+@media print { .syn-tools { display: none; } }

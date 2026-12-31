@@ -1,0 +1,83 @@
+{#- The synopsis itself, shared by the printable page (synopsis.html) and the
+    tender page's AI Analysis tab (POST /ai/tenders/<id>/synopsis?view=part).
+    Data: app/ai/synopsis.py. No inline styles (the CSP drops them): classes only. -#}
+{%- macro pg(pages) -%}{% if pages %}<span class="pg">p. {{ pages|join(", ") }}</span>{% endif %}{%- endmacro -%}
+<main class="syn-page">
+<p class="syn-ref">Tenderleo · Tender Synopsis · {{ s.ref }} · Verify with the original bid document.</p>
+<header class="syn-head">
+  <svg class="syn-logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#1D5BA8"/><g fill="#fff"><rect x="7" y="9" width="18" height="3"/><rect x="7" y="14.5" width="12" height="3"/></g><rect x="7" y="20" width="6" height="3" fill="#fff" fill-opacity=".55"/></svg>
+  <div>
+    <p class="syn-kicker">TENDER SYNOPSIS</p>
+    <h1>{{ s.title }}</h1>
+    <p class="syn-sub">{{ s.subtitle }}</p>
+  </div>
+</header>
+
+<section class="syn-boxes">
+{% for b in s.boxes %}<div class="syn-box"><strong>{{ b.value }}</strong><span>{{ b.label }}</span></div>
+{% endfor %}</section>
+
+<h2>1. Tender at a glance</h2>
+<table class="syn-kv">
+{% for r in s.glance %}<tr><th>{{ r.label }}</th><td>{{ r.value }} {{ pg(r.pages) }}</td></tr>
+{% endfor %}</table>
+
+<h2>2. {{ s.requirement_title or "Requirement / specification" }}</h2>
+<table class="syn-grid">
+<tr><th>Item</th><th>Requirement</th></tr>
+{% for r in s.requirements %}<tr><td>{{ r.label }}</td><td>{{ r.value }} {{ pg(r.pages) }}</td></tr>
+{% else %}<tr><td colspan="2" class="syn-none">See the specification and scope of work in the bid document.</td></tr>
+{% endfor %}</table>
+
+<h2>3. Key dates</h2>
+<table class="syn-grid">
+<tr><th>Event</th><th>Date &amp; time</th><th>Status</th></tr>
+{% for d in dates %}<tr{% if d.event == "Bid submission end" %} class="syn-strong"{% endif %}><td>{{ d.event }}</td><td>{{ d.when|when or "Not stated" }} {{ pg(d.pages) }}</td><td>{{ d.status }}</td></tr>
+{% endfor %}</table>
+
+<h2>4. Rate / value details</h2>
+<table class="syn-grid">
+<tr><th>Item</th><th>Amount</th></tr>
+{% for r in s.rates %}<tr><td>{{ r.label }}</td><td>{{ r.value }} {{ pg(r.pages) }}</td></tr>
+{% else %}<tr><td colspan="2" class="syn-none">Not stated in the bid document.</td></tr>
+{% endfor %}</table>
+
+<h2>5. Eligibility and MSME check</h2>
+<table class="syn-grid">
+<tr><th>Criterion</th><th>Requirement</th><th>For MSE bidder</th></tr>
+{% for r in s.eligibility %}<tr><td>{{ r.label }}</td><td>{{ r.value }} {{ pg(r.pages) }}</td><td>{{ r.mse }}</td></tr>
+{% endfor %}</table>
+
+<h2>6. Technical evaluation (only if marks-based)</h2>
+<table class="syn-grid">
+<tr><th>Parameter</th><th>Basis</th><th>Min</th><th>Max</th></tr>
+{% for r in s.evaluation.rows %}<tr><td>{{ r.parameter }}</td><td>{{ r.basis }} {{ pg(r.pages) }}</td><td>{{ r.min }}</td><td>{{ r.max }}</td></tr>
+{% else %}<tr><td colspan="4" class="syn-none">{{ s.evaluation.none or "Not stated in the bid document." }}</td></tr>
+{% endfor %}{% if s.evaluation.qualifying %}<tr><td>Qualifying marks</td><td colspan="3">{{ s.evaluation.qualifying }}</td></tr>{% endif %}
+</table>
+
+<h2>7. Scope and key conditions</h2>
+<ul class="syn-list">
+{% for p in s.scope %}<li>{{ p.text }} {{ pg(p.pages) }}</li>
+{% else %}<li>See the scope of work and the buyer's terms in the bid document.</li>
+{% endfor %}</ul>
+
+<h2>8. Penalties</h2>
+<table class="syn-grid">
+<tr><th>Default</th><th>Penalty</th></tr>
+{% for r in s.penalties %}<tr><td>{{ r.label }}</td><td>{{ r.value }} {{ pg(r.pages) }}</td></tr>
+{% else %}<tr><td colspan="2" class="syn-none">Not stated in the bid document (GeM's standard terms apply).</td></tr>
+{% endfor %}</table>
+
+{% if s.suits %}<aside class="syn-note syn-suits">
+<h3>Why this suits</h3>
+<ul>{% for p in s.suits %}<li>{{ p.text }} {{ pg(p.pages) }}</li>{% endfor %}</ul>
+</aside>{% endif %}
+
+<aside class="syn-note syn-watch">
+<h3>Tenderleo notes – points to watch</h3>
+<ul>{% for p in s.notes %}<li>{{ p.text }} {{ pg(p.pages) }}</li>{% else %}<li>Read the full bid document before bidding.</li>{% endfor %}</ul>
+</aside>
+
+<p class="syn-made">{% if s.ai %}Made by Tenderleo with AI ({{ s.model }}) from the bid document; {% else %}Made by Tenderleo from the bid document's own fields; {% endif %}page numbers (p.) point to the bid document. Verify with the original before bidding.</p>
+</main>

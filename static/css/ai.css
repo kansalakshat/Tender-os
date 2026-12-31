@@ -1,0 +1,91 @@
+/* The tender page's AI (templates/tender.html, static/js/ai.js): the AI Synopsis
+   button beside Download, the synopsis in the AI Analysis tab, and the Ask AI
+   button and side panel. Loaded only while AI_FEATURES is on. Uses the site's
+   own colours (site.css), so the dark theme follows. */
+
+.aibtn{border-width:2px;border-color:var(--hb);background:var(--hb-soft);font-weight:700}
+.ainew{margin-left:.15rem;padding:.1rem .45rem;border-radius:999px;background:var(--hb);color:#fff;font-size:.7rem;font-weight:700}
+:root[data-theme=dark] .ainew{color:#0E1520}
+
+/* ---- the synopsis, in the AI Analysis tab ---------------------------------- */
+.aisyn{margin:0 0 1.25rem;border-color:color-mix(in srgb,var(--hb) 35%,var(--hline))}
+.aisynhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:start;gap:.75rem 1rem}
+.aisynhead h3{display:flex;align-items:center;gap:.4rem;margin:0}
+.aisynhead .hint{margin:.25rem 0 0}
+.aisynacts{display:flex;flex-wrap:wrap;gap:.5rem}
+.aisynmsg{margin:.9rem 0 0;padding:.6rem .8rem;border-radius:10px;background:var(--hb-soft);font-size:.95rem}
+.aisynbody:empty{display:none}
+.aisynbody{margin-top:1rem;font-size:.95rem;line-height:1.5}
+.aisyn[aria-busy=true] .aisynmsg::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.5em;
+  border:2px solid var(--hb);border-right-color:transparent;border-radius:50%;vertical-align:-.1em;animation:aispin .8s linear infinite}
+@keyframes aispin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.aisyn[aria-busy=true] .aisynmsg::before{animation:none}}
+
+/* The synopsis markup is the printable page's (_synopsis_body.html); here it is
+   restyled for the screen, scoped so nothing else on the page changes. */
+.aisynbody .syn-page{max-width:none;margin:0;padding:0}
+.aisynbody .syn-ref,.aisynbody .syn-logo{display:none}
+.aisynbody .syn-head{margin:0 0 .75rem}
+.aisynbody .syn-kicker{margin:0;color:var(--hb);font-size:.75rem;font-weight:700;letter-spacing:.06em}
+.aisynbody .syn-head h1{margin:.15rem 0;font-size:1.15rem;line-height:1.3;color:var(--hnavy)}
+.aisynbody .syn-sub{margin:0;color:var(--muted);font-size:.9rem}
+.aisynbody .syn-boxes{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.5rem;margin:.75rem 0 1rem}
+.aisynbody .syn-box{padding:.6rem .75rem;border-radius:10px;background:var(--hb);color:#fff}
+:root[data-theme=dark] .aisynbody .syn-box{color:#0E1520}
+.aisynbody .syn-box strong{display:block;font-size:1.05rem;line-height:1.25}
+.aisynbody .syn-box span{display:block;margin-top:.2rem;font-size:.8rem;opacity:.9}
+.aisynbody h2{margin:1.1rem 0 .4rem;font-size:1.02rem;color:var(--hb)}
+.aisynbody table{width:100%;border-collapse:collapse;margin:0 0 .25rem}
+.aisynbody th,.aisynbody td{padding:.4rem .6rem;border:1px solid var(--hline);text-align:left;vertical-align:top}
+.aisynbody .syn-kv th{width:28%;background:var(--hb-soft);font-weight:600}
+.aisynbody .syn-grid th{background:var(--hb-soft);font-weight:700}
+.aisynbody .syn-strong td{font-weight:700}
+.aisynbody .syn-none{color:var(--muted)}
+.aisynbody .pg{display:inline-block;padding:0 .35rem;border-radius:6px;background:var(--hb-soft);color:var(--hb);font-size:.75rem;font-weight:600;white-space:nowrap}
+.aisynbody .syn-list{margin:0;padding-left:1.2rem}
+.aisynbody .syn-note{margin:1rem 0 0;padding:.75rem 1rem;border:1px solid var(--hline);border-radius:10px}
+.aisynbody .syn-note h3{margin:0 0 .35rem;font-size:.98rem}
+.aisynbody .syn-note ul{margin:0;padding-left:1.2rem}
+.aisynbody .syn-suits{background:var(--ok-soft)}
+.aisynbody .syn-watch{background:var(--warn-soft)}
+.aisynbody .syn-made{margin:.9rem 0 0;color:var(--muted);font-size:.85rem}
+.aisynbody{overflow-x:auto}
+
+/* ---- Ask AI ----------------------------------------------------------------- */
+.aifab{position:fixed;right:1.5rem;bottom:1.5rem;z-index:40;display:inline-flex;align-items:center;gap:.5rem;min-height:3.25rem;
+  padding:0 1.3rem;border:0;border-radius:999px;background:var(--hb);color:#fff;font:700 1rem/1 var(--sans);cursor:pointer;
+  box-shadow:0 6px 18px rgba(26,95,224,.35)}
+.aifab:hover{background:var(--hb-h)}
+:root[data-theme=dark] .aifab{color:#0E1520}
+.aipanel{position:fixed;top:0;right:0;bottom:0;z-index:60;display:flex;flex-direction:column;width:min(28rem,100%);
+  background:var(--panel);border-left:1px solid var(--hline);box-shadow:-8px 0 24px rgba(11,27,63,.12)}
+.aipanel[hidden]{display:none}
+.aipanelhead{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 1.25rem;border-bottom:1px solid var(--hline)}
+.aipanelhead h2{margin:0;font-size:1.15rem}
+.aipanelhead p{margin:0;color:var(--muted);font-size:.85rem}
+.aiclose{display:inline-flex;align-items:center;justify-content:center;width:2.75rem;height:2.75rem;flex:none;border:1px solid var(--hline);
+  border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer}
+.aimsgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:.75rem;padding:1.25rem}
+.aimsgs:empty{flex:0;padding:0}
+.aimsg{max-width:88%;padding:.6rem .85rem;border-radius:14px;font-size:.95rem;line-height:1.5;overflow-wrap:anywhere}
+.aimsg p{margin:0}
+.aimsg.me{align-self:flex-end;background:var(--hb);color:#fff;border-bottom-right-radius:4px}
+:root[data-theme=dark] .aimsg.me{color:#0E1520}
+.aimsg.ai{align-self:flex-start;background:var(--bone);border-bottom-left-radius:4px}
+.aimsg.wait{color:var(--muted)}
+.aimsg.err{background:var(--danger-soft);color:var(--ink)}
+.aisrc{margin:.45rem 0 0;padding:0;list-style:none;font-size:.8rem;color:var(--muted)}
+.aisrc li{margin:0;padding:0;border:0;background:none}
+.aitry{padding:0 1.25rem 1rem;margin-top:auto}
+.aimsgs:not(:empty)+.aitry{margin-top:0}
+.aitry p{margin:0 0 .5rem;font-size:.85rem;font-weight:600;color:var(--muted)}
+.aichips{display:flex;flex-wrap:wrap;gap:.5rem}
+.aichips button{min-height:2.75rem;padding:0 .9rem;border:1px solid var(--hline);border-radius:999px;background:var(--hb-soft);color:var(--hb);
+  font:500 .88rem/1.2 var(--sans);cursor:pointer;text-align:left}
+.aiform{display:flex;gap:.5rem;padding:1rem 1.25rem 0;border-top:1px solid var(--hline)}
+.aiform input{flex:1;min-width:0;min-height:2.9rem;padding:0 .85rem;border:1px solid var(--stone-2);border-radius:10px;
+  background:var(--panel);color:var(--ink);font:400 1rem var(--sans)}
+.aiform .hbtn:disabled{opacity:.6;cursor:wait}
+.aifoot{margin:0;padding:.5rem 1.25rem 1rem;color:var(--muted);font-size:.8rem}
+
+@media print{.aifab,.aipanel,.aibtn,.aisynacts{display:none !important}}

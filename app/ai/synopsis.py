@@ -864,9 +864,19 @@ def _now_ist() -> datetime:
     return datetime.now(timezone(timedelta(hours=5, minutes=30))).replace(tzinfo=None)
 
 
-def render(syn: dict, *, now: datetime | None = None, stylesheet: str | None = None) -> str:
+def render(syn: dict, *, now: datetime | None = None, stylesheet: str | None = None,
+           script: str | None = None) -> str:
     """The synopsis as an A4 page in the template's layout. With `stylesheet`, linked
-    (the site, whose CSP drops inline styles); without, inlined (a file to open)."""
+    (the site, whose CSP drops inline styles); without, inlined (a file to open).
+    With `script` (the site), a "Save as PDF / Print" button that script runs."""
     css = None if stylesheet else (_ROOT / "static" / "css" / "synopsis.css").read_text(encoding="utf-8")
     return _env.get_template("synopsis.html").render(
-        s=syn, dates=date_status(syn["dates"], now or _now_ist()), stylesheet=stylesheet, css=css)
+        s=syn, dates=date_status(syn["dates"], now or _now_ist()), stylesheet=stylesheet, css=css,
+        script=script)
+
+
+def render_part(syn: dict, *, now: datetime | None = None) -> str:
+    """The synopsis alone, without a page around it: the tender page shows it in its
+    AI Analysis tab (static/css/ai.css styles it there). Autoescaped like the page."""
+    return _env.get_template("_synopsis_body.html").render(
+        s=syn, dates=date_status(syn["dates"], now or _now_ist()))

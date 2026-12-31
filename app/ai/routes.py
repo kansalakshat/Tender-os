@@ -227,7 +227,11 @@ def _who(user):
 
 
 @router.post("/ai/tenders/{tender_id}/synopsis")
-def make_synopsis(tender_id: TenderId, db: Session = Depends(get_db), user=Depends(current_user)):
+def make_synopsis(tender_id: TenderId, view: str | None = None, db: Session = Depends(get_db),
+                  user=Depends(current_user)):
+    """The synopsis as JSON; with ?view=part, as the HTML the tender page's AI Analysis
+    tab shows, and X-Synopsis-Kept: 1 when it was kept (so its printable page,
+    GET /tenders/<id>/synopsis, opens). Errors are JSON either way."""
     if not switched_on():
         return _fail(404, _OFF)
     refused = _who(user)
@@ -251,8 +255,13 @@ def make_synopsis(tender_id: TenderId, db: Session = Depends(get_db), user=Depen
 
     try:
         generator = clients(cfg)[1] if cfg.enabled else None
-        return synopsis_mod.make(tender, source_name=source.name if source else "Tenderleo", cfg=cfg,
-                                 generator=generator, blobs=synopsis_blobs(), on_spend=on_spend)
+        blobs = synopsis_blobs()
+        syn = synopsis_mod.make(tender, source_name=source.name if source else "Tenderleo", cfg=cfg,
+                                generator=generator, blobs=blobs, on_spend=on_spend)
+        if view != "part":
+            return syn
+        kept = synopsis_mod.cached(tender, blobs=blobs, cfg=cfg) is not None
+        return HTMLResponse(synopsis_mod.render_part(syn), headers={"X-Synopsis-Kept": "1" if kept else "0"})
     except RagError as exc:
         return _fail(exc.status, str(exc))
     except Exception:            # noqa: BLE001 -- a bug must not show a trace or a 500 page
@@ -274,4 +283,18 @@ def synopsis_page(tender_id: TenderId, db: Session = Depends(get_db), user=Depen
         return HTMLResponse("<!DOCTYPE html><title>Synopsis</title><p>The synopsis of this tender has "
                             "not been made yet.</p>", status_code=404)
     from ..web import asset
-    return HTMLResponse(synopsis_mod.render(syn, stylesheet=asset("css/synopsis.css")))
+    return HTMLResponse(synopsis_mod.render(syn, stylesheet=asset("css/synopsis.css"),
+                                            script=asset("js/synprint.js")))
+
+
+# ---- the tender page --------------------------------------------------------------------------------
+
+def _tell_the_pages() -> None:
+    """templates/tender.html draws its AI buttons (AI Synopsis, Ask AI) only when
+    ai_on() is true, so with AI_FEATURES off the page is exactly as before. Read on
+    every render, so switching the setting needs no restart."""
+    from .. import web
+    web._env.globals.setdefault("ai_on", switched_on)
+
+
+_tell_the_pages()
