@@ -87,8 +87,10 @@ _REDACTED = "[redacted:personal-data-rule-7]"
 # The same data inside a value: an email, or an Indian mobile number. Narrow on
 # purpose -- dates, amounts and tender ids are digit runs too, and must survive.
 _PERSONAL_TEXT_RE = re.compile(
-    r"[\w.+-]+@[\w-]+\.[\w.]+|(?<![\w/.-])(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?![\w/.-])"
+    r"[\w.+-]+@[\w-]+\.[\w.]+|(?<![\w/.-])(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?![\w/-]|\.\w)"
 )
+# The end of a number may be the end of a sentence ("call 9826041234."): only a dot
+# that goes on (".5", ".pdf") makes it part of something else.
 
 
 def scrub_personal(value):

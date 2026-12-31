@@ -1,0 +1,16 @@
+{#- Tender synopsis, in the layout of Tenderleo_Synopsis_Format_Template.pdf.
+    Data: app/ai/synopsis.py. No inline styles (the CSP drops them): classes only. -#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tender synopsis · {{ s.ref }}</title>
+{% if stylesheet %}<link rel="stylesheet" href="{{ stylesheet }}">{% else %}<style>{{ css|safe }}</style>{% endif %}
+</head>
+<body class="syn">
+{% if script %}<p class="syn-tools"><button type="button" class="syn-print" data-print>Save as PDF / Print</button></p>
+{% endif %}{% include "_synopsis_body.html" %}
+{% if script %}<script src="{{ script }}"></script>
+{% endif %}</body>
+</html>

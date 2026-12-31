@@ -28,8 +28,11 @@
 {%- if to_check %}{% set _ = risks.append((to_check|length ~ ' eligibility point' ~ ('' if to_check|length == 1 else 's') ~ ' to confirm', 'See the Eligibility tab')) %}{% endif -%}
 {%- if emd %}{% set _ = risks.append(('Bid security required', 'EMD ' ~ emd)) %}{% endif -%}
 {%- set level = 'Low' if risks|length <= 1 else 'Moderate' if risks|length <= 2 else 'High' -%}
+{#- AI Synopsis and Ask AI (app/ai/routes.py) draw only while AI_FEATURES is on: off, the page is as
+    it was. ai_on is registered by app/ai/routes.py; a build without it shows no AI buttons. -#}
+{%- set ai = ai_on is defined and ai_on() -%}
 
-{% block body %}<section class="sec tx"><div class=wrap>
+{% block body %}{% if ai %}<link rel=stylesheet href="{{ asset('css/ai.css') }}">{% endif %}<section class="sec tx"><div class=wrap>
 <div class="xpanel txhead" id=overview-top>
  <p class=txback><a id=backToBrowse href="/browse">{{ icon('arrow-left') }}Back to Results</a></p>
  <div class=txtop>
@@ -58,6 +61,7 @@
  <div class="tactions txacts">
   {%- if document %}<a class=hbtn href="{{ document.url }}" target=_blank rel="noopener noreferrer" download>{{ icon('download') }}Download</a>
   {%- elif document_locked %}<a class=hbtn href="{{ login_url }}">{{ icon('lock-simple') }}Sign in to download</a>{% endif %}
+  {%- if ai %}<a class="hbtn ghost aibtn" href="#aiSynopsis" data-tab-jump=ai data-ai-synopsis>{{ icon('sparkle') }}AI Synopsis<span class=ainew>New</span></a>{% endif %}
   {%- if private is not none %}<a class="hbtn ghost" href="#privateBid" data-tab-jump=documents>{{ icon('arrow-right') }}How to bid</a>
   {%- elif cppp_box %}<a class="hbtn ghost" href="#cpppBox" data-tab-jump=documents>{{ icon('arrow-up-right') }}View on portal</a>
   {%- elif search_url %}<a class="hbtn ghost" href="{{ search_url }}" target=_blank rel="noopener noreferrer">{{ icon('arrow-up-right') }}View on portal</a>{% endif %}
@@ -318,6 +322,21 @@
   <p>Get instant insights, eligibility check and risk analysis</p></div>
   <button type=button class="hbtn ghost sm" data-action=print>{{ icon('download') }}Download Report</button>
  </div>
+ {%- if ai %}
+ <section class="txcard aisyn" id=aiSynopsis aria-labelledby=aiSynTitle
+   data-tender="{{ t.id }}" data-signed-in="{{ 'true' if signed_in else 'false' }}" data-login="{{ login_url }}">
+  <div class=aisynhead>
+   <div><h3 id=aiSynTitle>{{ icon('sparkle') }}AI Synopsis</h3>
+   <p class=hint>A two-page summary read from this tender's documents. Each fact gives the page it came from.</p></div>
+   <div class=aisynacts>
+    <button type=button class="hbtn sm" data-syn-make>{{ icon('sparkle') }}Make the synopsis</button>
+    <a class="hbtn ghost sm" href="/tenders/{{ t.id }}/synopsis" target=_blank rel=noopener data-syn-download hidden>{{ icon('download') }}Download Synopsis (PDF)</a>
+   </div>
+  </div>
+  <p class=aisynmsg data-syn-msg role=status hidden></p>
+  <div class=aisynbody data-syn-body></div>
+ </section>
+ {%- endif %}
  <div class=aixgrid>
   <section class="txcard aielig">
    <h3>Eligibility Check</h3>
@@ -363,5 +382,30 @@
   {{ skeleton_row() }}
  </ol></section></div>
 </div></section>
+{%- if ai %}
+{#- Ask AI: a button on every scroll position, and a side panel (static/js/ai.js). #}
+<button type=button class=aifab data-ask-open aria-controls=askPanel aria-expanded=false>{{ icon('sparkle') }}Ask AI</button>
+<aside class=aipanel id=askPanel aria-labelledby=askTitle hidden
+  data-tender="{{ t.id }}" data-signed-in="{{ 'true' if signed_in else 'false' }}" data-login="{{ login_url }}">
+ <div class=aipanelhead>
+  <div><h2 id=askTitle>Ask about this tender</h2><p>Answers come only from this tender's documents.</p></div>
+  <button type=button class=aiclose data-ask-close aria-label="Close">{{ icon('x') }}</button>
+ </div>
+ <div class=aimsgs data-ask-msgs aria-live=polite></div>
+ <div class=aitry><p>Try asking</p><div class=aichips>
+  <button type=button data-ask-chip>What is the EMD?</button>
+  <button type=button data-ask-chip>When does bidding close?</button>
+  <button type=button data-ask-chip>Which documents do I upload?</button>
+  <button type=button data-ask-chip>Is there a penalty for late delivery?</button>
+ </div></div>
+ <form class=aiform data-ask-form>
+  <label for=askInput class=sr>Your question</label>
+  <input id=askInput name=q maxlength=1000 autocomplete=off placeholder="Type your question&hellip;" required>
+  <button class=hbtn type=submit>Ask</button>
+ </form>
+ <p class=aifoot>Check the NIT on the portal before you bid.</p>
+</aside>
+<script defer src="{{ asset('js/ai.js') }}"></script>
+{%- endif %}
 <script defer src="{{ asset('js/tender.js') }}"></script><script defer src="{{ asset('js/wishlist.js') }}"></script>
 {% endblock %}

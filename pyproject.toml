@@ -29,3 +29,13 @@ tenders = "app.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "unit: one module, every outside call mocked",
+    "integration: several modules together, in memory or on a temp folder",
+    "security: attacks and leaks",
+    "eval: RAG quality on evals/golden_rag.json",
+    "reliability: failures, retries, duplicates, concurrency",
+    "performance: time, size and token budgets",
+    "observability: logs, ids, cost tracking",
+    "live: real Gemini; runs only with RUN_LIVE_AI=1 and a test key, never in CI",
+]
